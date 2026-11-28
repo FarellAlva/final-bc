@@ -23,7 +23,6 @@ services:
         solana-test-validator
         --reset
         --ledger /tmp/chainrelief-svm-ledger
-        --bind-address 0.0.0.0
         --rpc-port 8899
         --bpf-program DYUG3RznvF1f9BjX1f48AEkhzLUyxes82NFsnDbSpD8u /workspace/target/deploy/chainrelief.so
         --quiet
