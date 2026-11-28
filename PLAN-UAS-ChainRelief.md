@@ -1,140 +1,153 @@
-# Rencana Realisasi Proyek UAS: ChainRelief dApp
+# Rencana Realisasi Proyek UAS: ChainRelief (Solana Devnet + Multi-Container Docker Nodes + Real-Time Observatory)
 
-Dokumen ini memetakan rencana teknis untuk merealisasikan rancangan konseptual [AF3-ChainRelief.md](./AF3-ChainRelief.md) menjadi **Decentralized Application (dApp) & Smart Contract fungsional** sesuai instruksi dan rubrik Penilaian Sumatif (UAS), termasuk strategi untuk komponen bonus **Opsi C: Manuskrip Karya Ilmiah (+15%)**.
-
----
-
-## 1. Keputusan Arsitektur Jaringan & Tradeoff (Perlu Konfirmasi Tim)
-
-Pada rancangan AF3, ChainRelief dirancang sebagai *Permissioned Consortium* dengan konsensus **PBFT** dan secara eksplisit menyebut contoh implementasi **`Hyperledger Besu (QBFT / IBFT 2.0)`** serta **`Hyperledger Fabric (SmartBFT)`**. Instruksi UAS mengizinkan tiga pilihan jaringan: **Ethereum Testnet**, **Solana Devnet**, atau **Hyperledger**.
-
-Berikut 3 opsi realisasi beserta *tradeoff*-nya:
-
-| Opsi Platform | Kelebihan terhadap Rubrik UAS | Kekurangan / Tantangan | Kesesuaian Opsi C (Jurnal +15%) |
-| :--- | :--- | :--- | :--- |
-| **Opsi A (Rekomendasi Utama): EVM Solidity — Deploy di Ethereum Sepolia Testnet (+ Opsional Lokal Hyperledger Besu QBFT)** | - Kontrak Solidity 100% jalan di **Sepolia Testnet** (mudah didemokan *live* via MetaMask + link publik Etherscan untuk dosen).<br>- Karena **Hyperledger Besu** berbasis EVM, kontrak yang **sama persis** juga kompatibel dengan jaringan konsorsium BFT sesuai naskah AF3.<br>- Kuorum `5-of-7` validator, kuota sektor `≤ 2`, dan verifikasi lapangan `2-of-3` ditegakkan langsung di kode Smart Contract. | Perlu penjelasan transparan di `README.md` & jurnal bahwa konsensus dasar Sepolia adalah PoS, sedangkan aturan konsorsium PBFT `5/7` ditegakkan pada *application/governance contract layer* (atau diuji ganda di lokal Besu QBFT). | **Sangat Kuat:** Menghasilkan data riil *Gas Fee* (wei/gwei/IDR), latensi konfirmasi blok nyata di Sepolia, dan bukti transaksi publik yang terverifikasi. |
-| **Opsi B: Murni Hyperledger Besu Lokal (Docker 4–7 Node QBFT)** | - 100% identik dengan klaim konsensus BFT tanpa gas publik di AF3.<br>- Bisa mendemokan matikan 2 container Docker validator dan jaringan tetap *commit* blok. | Dosen tidak bisa mencoba *live link* publik tanpa menjalankan Docker; butuh RAM cukup besar (8–16 GB) untuk menjalankan 7 node lokal saat rekaman demo. | **Kuat untuk uji latensi & BFT fault tolerance**, tetapi `gasPrice = 0` pada jaringan privat (analisis biaya berupa *gas used* komputasi, bukan biaya koin). |
-| **Opsi C: Hyperledger Fabric (Go/TS Chaincode)** | - Memiliki MSP/PKI X.509 dan *channel* bawaan sesuai ilustrasi onboarding AF3. | Setup jaringan 7-organisasi di Windows/WSL paling rumit & rawan kendala environment antar-4 anggota; tidak ada metrik *gas fee*. | Lebih fokus ke *throughput/latency* (Caliper), waktu pengerjaan kode jauh lebih panjang. |
-
-> **Rekomendasi Strategi Paling Efisien (*Simplicity First*):**
-> Bangun menggunakan **Hardhat + Solidity (EVM) + Frontend Web Modern (React/Vite + TypeScript + `viem`)** dan deploy utama ke **Ethereum Sepolia Testnet**. Seluruh aturan khas AF3 (7 Validator lintas 5 sektor, kuota maks `2/sektor`, kuorum pencairan `5/7`, verifikasi bukti `2/3`, dan audit *real-time* BPK) dikodekan secara ketat di dalam Smart Contract. *(Jika tim punya waktu luang di akhir, kontrak yang sama bisa dijalankan di jaringan lokal Besu QBFT 4/7-node khusus untuk bahan eksperimen tambahan di paper Opsi C).*
+Dokumen ini merinci arsitektur realisasi dari rancangan [AF3-ChainRelief.md](./AF3-ChainRelief.md) menjadi sistem terdesentralisasi yang menggabungkan:
+1. **Smart Contract (Anchor/Rust) di Solana Devnet** untuk *escrow* dana nyata, RBAC aktor, anti-kolusi lintas sektor, dan verifikasi bukti lapangan `2-of-3`.
+2. **Jaringan Multi-Container Docker (`1 Docker Image → Banyak Container Node`)** di mana setiap lembaga validator & node pengawas berjalan sebagai *container* terpisah yang memiliki *keypair* Ed25519 dan *local ledger* sendiri serta menjalankan protokol PBFT nyata antar-*container*.
+3. **Antarmuka Real-Time Network & Ledger Observatory** (bukan slide presentasi seperti AF3 dan bukan CRUD tabel statis), melainkan pemantau *live* berbasis **WebSocket / SSE + High-Frequency Node Polling + Solana `onLogs`/`onAccountChange` WebSocket** yang menampilkan detak tiap *container*, paket konsensus, isi ledger tiap node, dan transaksi Solana Devnet secara *real-time*.
 
 ---
 
-## 2. Arsitektur Smart Contract & Keselarasan dengan AF3
+## 1. Catatan Teknis Penting & Alasan Arsitektur Hybrid (Transparansi Desain)
 
-Agar terhindar dari kesan *template crowdfunding dasar* (Kriteria Orisinalitas 15% & Keselarasan AF3 30%), logika kontrak dirancang spesifik menerjemahkan fitur unik ChainRelief:
+Sebelum implementasi, penting untuk menyamakan satu fakta teknis agar klaim sistem akurat saat diuji dosen maupun ditulis di jurnal:
+- **Solana Devnet** adalah jaringan publik milik kluster Solana (menggunakan konsensus *Proof of History + Tower BFT* di server publik Solana, bukan dijalankan sebagai 7 validator Solana di dalam Docker laptop karena 1 validator Solana asli membutuhkan RAM 64–256 GB).
+- Agar **100% sesuai rancangan PBFT 7-Lembaga AF3** sekaligus **100% berjalan di Solana Devnet** dan ringan di laptop tim, kita menerapkan **Arsitektur Hybrid 2-Lapis (*Consortium BFT Node Containers + Solana Devnet Settlement Layer*)** — pola yang sama dengan jaringan *guardian/oracle* modern seperti Wormhole atau Pyth:
+  - **Lapis Off-Chain Konsorsium (Docker Multi-Container):** 1 *Docker image* ringan (`chainrelief-node`, Node.js/TypeScript ~40 MB RAM per container) di-*spawn* menjadi **banyak container independen** (7 container Validator + container Node Pengawas/Aggregator). Tiap container menyimpan **salinan ledger lokal berantai SHA-256 di Docker Volume masing-masing**, memegang *keypair* Solana unik lembaga tersebut, dan menjalankan **komunikasi P2P PBFT (`PRE-PREPARE → PREPARE → COMMIT` + `VIEW CHANGE`)** antar-container.
+  - **Lapis On-Chain Settlement (Solana Devnet — Anchor Rust Program):** Begitu container validator mencapai konsensus, mereka menandatangani instruksi ke **Anchor Smart Contract di Solana Devnet** yang kembali memvalidasi RBAC, kuota sektor `≤ 2`, kuorum `5-of-7`, dan mencairkan dana **SOL Devnet** secara atomik dari PDA Escrow ke dompet Vendor.
 
+---
+
+## 2. Topologi Docker Multi-Container & Alur Real-Time
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│                     Docker Network: chainrelief-consortium                       │
+│  (Satu Docker Image `chainrelief-node:latest` -> Banyak Container Independen)    │
+│                                                                                  │
+│  [val-0-bnpb]     [val-1-kemensos]  [val-2-baznas]   [val-3-bpk]                 │
+│   Vol: ledger-0    Vol: ledger-1     Vol: ledger-2    Vol: ledger-3              │
+│   Key: Ed25519     Key: Ed25519      Key: Ed25519     Key: Ed25519               │
+│        ▲                 ▲                ▲                ▲                     │
+│        └─────────┬───────┴────────┬───────┴────────┬───────┘                     │
+│                  │  P2P PBFT HTTP/WS (Pre-Prepare / Prepare / Commit / ViewChg)  │
+│        ┌─────────┴───────┬────────┴───────┬────────┴───────┐                     │
+│        ▼                 ▼                ▼                ▼                     │
+│  [val-4-ojk]      [val-5-bank]      [val-6-ngo]      [watchdog-univ]             │
+│   Vol: ledger-4    Vol: ledger-5     Vol: ledger-6    Vol: ledger-ro (Read-Only) │
+│   Key: Ed25519     Key: Ed25519      Key: Ed25519     Auto Tamper/Fork Detector  │
+└────────┬─────────────────┬────────────────┬────────────────┬─────────────────────┘
+         │                 │                │                │
+         ▼                 ▼                ▼                ▼
+   ┌───────────────────────────────────────────────────────────────┐
+   │  Real-Time Aggregator / Stream Hub (`realtime-gateway`)       │
+   │  - Fast Polling (250ms) + WS/SSE Event Bus dari tiap node     │
+   │  - Deteksi instan jika 1 container di-`docker stop` / tamper  │
+   └──────────────────────────────┬────────────────────────────────┘
+                                  │
+          WebSocket / SSE (<100ms)│        Solana RPC + WSS (`onLogs`, `onAccountChange`)
+                                  ▼                                  ▼
+   ┌──────────────────────────────────────────┐       ┌────────────────────────────┐
+   │  Live Observatory & dApp Web (`web-ui`)  │◄─────►│   SOLANA DEVNET            │
+   │  - Phantom / Solflare Wallet (Donatur)   │       │   Anchor Program (Rust):   │
+   │  - Live Topology 8+ Container Nodes      │       │   - ConsortiumConfig PDA   │
+   │  - Side-by-Side Per-Node Ledger Diff     │       │   - CampaignEscrow Vault   │
+   │  - Live PBFT Stream + Chaos Controls     │       │   - ProcurementProposal    │
+   │  - Portal NGO / BPBD / Vendor / BPK      │       │   - FieldProof (2-of-3)    │
+   └──────────────────────────────────────────┘       └────────────────────────────┘
 ```
-┌───────────────────────────────────────────────────────────────────────────┐
-│                         ChainRelief Smart Contracts                       │
-├───────────────────────┬───────────────────────────┬───────────────────────┤
-│ 1. ConsortiumGov.sol  │ 2. ReliefEscrow.sol       │ 3. FieldProof.sol     │
-│ - 7 Validator Slots   │ - Disaster Campaign       │ - SHA-256 Proof Hash  │
-│ - 5 Sektor Independen │ - Donasi Masuk & Tracking │ - Pseudonymized Recip │
-│ - Hard-cap <=2/sektor │ - Procurement Proposal    │ - 2-of-3 Attestation  │
-│ - Role Non-Voting     │ - Conflict-of-Interest    │   (NGO + BPBD + Vend) │
-│ - Revoke/Rotate (CRL) │   & Separation of Duties  │ - Real-time BPK Flag  │
-│   via 5/7 Quorum      │ - Auto-Release 5/7 Quorum │   & Dispute Freeze    │
-└───────────────────────┴───────────────────────────┴───────────────────────┘
-```
 
-### A. Pemetaan Aktor Dunia Nyata ke RBAC Smart Contract
+### Daftar Container pada `docker-compose.yml`
+Dari **1 image `chainrelief-node`** yang dikonfigurasi lewat *environment variables* dan *volume* terpisah:
+1. `val-0-bnpb` — Validator Pemerintah Pusat (1/2)
+2. `val-1-kemensos` — Validator Pemerintah Pusat (2/2)
+3. `val-2-baznas` — Validator Filantropi (1/1)
+4. `val-3-bpk` — Validator Auditor Independen (1/1)
+5. `val-4-ojk` — Validator Sektor Keuangan (1/2)
+6. `val-5-bank` — Validator Sektor Keuangan (2/2)
+7. `val-6-ngo` — Validator Masyarakat Sipil (1/1)
+8. `watchdog-univ` — Container Node Biasa (*Read-Only Replica* milik Universitas/Jurnalis yang terus-menerus membandingkan hash ledger seluruh validator untuk mendeteksi manipulasi/fork).
+9. `realtime-gateway` — Aggregator WebSocket & *high-frequency health/ledger poller* ke seluruh container.
+10. `web-ui` — Antarmuka aplikasi web interaktif *real-time*.
 
-| Aktor pada AF3 | Role / Struktur di Smart Contract | Hak Eksekusi Fungsi (*On-Chain*) |
+> **Keunggulan saat Live Demo:** Saat Anda menjalankan `docker stop val-0-bnpb` di terminal, dalam `< 300ms` antarmuka langsung menampilkan node BNPB *offline*, memicu animasi & log **PBFT View Change** ke `val-1-kemensos`, membuktikan kuorum `5/7` tetap jalan walau 2 container mati, dan mencatat transaksi pencairan sungguhan di **Solana Explorer Devnet**!
+
+---
+
+## 3. Desain Smart Contract di Solana Devnet (Anchor / Rust)
+
+Program Anchor `chainrelief` menggunakan **PDA (*Program Derived Addresses*)** untuk menegakkan aturan AF3 secara *on-chain*:
+
+### A. Struktur Akun (State PDAs)
+1. **`ConsortiumConfig` (`seeds = [b"consortium"]`):**
+   - Menyimpan daftar 7 `ValidatorSlot { pubkey: Pubkey, sector: Sector, active: bool }`.
+   - Menyimpan `sector_counts: [u8; 5]` dengan validasi ketat `MAX_PER_SECTOR = 2` (menolak pendaftaran validator ke-3 dari sektor yang sama → mitigasi **Boss 1: Kolusi Validator**).
+   - Menyimpan daftar `ActorRole` untuk `NGO_PROPOSER`, `BPBD_POSKO`, `VERIFIED_VENDOR`, dan `BPK_AUDITOR`.
+2. **`Campaign` (`seeds = [b"campaign", campaign_id]`):**
+   - Menyimpan metadata bencana, target dana, saldo vault *escrow* (`lamports` SOL Devnet), `total_donated`, `total_disbursed`, dan status aktif.
+3. **`ProcurementProposal` (`seeds = [b"proposal", campaign_key, proposal_id]`):**
+   - Dibuat oleh `NGO_PROPOSER`; menyimpan `vendor: Pubkey`, `amount_lamports: u64`, `manifest_sha256: [u8; 32]`, `approvals_bitmap: u8` (bitmask 7 validator), `disputed_by_auditor: bool`, dan `stage: ProposalStage`.
+   - **Separation of Duties (Kritik Sosial AF3):** Program menolak instruksi bila `proposer == vendor` atau `validator == vendor` atau `validator == proposer`.
+   - Pencairan otomatis dari `Campaign` PDA ke akun `Vendor` dieksekusi tepat saat jumlah bit pada `approvals_bitmap >= 5` (kuorum PBFT `2f + 1`) dan `disputed_by_auditor == false`.
+4. **`FieldProof` (`seeds = [b"proof", proposal_key]`):**
+   - Menyimpan `photo_sha256: [u8; 32]`, `qr_batch_sha256: [u8; 32]`, `geotag_and_pseudonym_hash: [u8; 32]` (**patuh UU PDP**: nol data pribadi/NIK di on-chain).
+   - Menyimpan `attestation_bitmap: u8` untuk 3 pihak lapangan (`Bit 0: Vendor`, `Bit 1: NGO`, `Bit 2: BPBD`). Status distribusi baru berubah menjadi `FINAL_VERIFIED` saat minimal **2 dari 3 pihak** menandatangani hash bukti yang identik (**Mitigasi Boss 3: Anti-Data Sampah**).
+
+### B. Instruksi Utama Smart Contract
+- `initialize_consortium(...)` — Inisialisasi 7 validator & validasi kuota lintas sektor.
+- `register_actor(pubkey, role)` & `rotate_validator(old_pubkey, new_pubkey)` — Onboarding & pencabutan kunci bocor (CRL via kuorum 5/7).
+- `create_campaign(...)` & `donate(amount_lamports, donor_note_hash)` — Donasi publik langsung dari wallet Solana (Phantom/Solflare) ke PDA Escrow.
+- `create_proposal(...)` — Pengajuan pengadaan bantuan oleh NGO untuk Vendor terverifikasi.
+- `approve_proposal()` — Dipanggil oleh container Validator setelah lolos konsensus PBFT; saat suara ke-5 masuk, dana Escrow otomatis cair ke Vendor.
+- `flag_dispute(reason_hash)` — Hak intervensi *real-time* BPK (Auditor) untuk membekukan proposal mencurigakan sebelum cair.
+- `submit_and_attest_proof(proof_hashes)` — Pencatatan & atestasi bukti lapangan `2-of-3` oleh Vendor, NGO, dan BPBD.
+
+---
+
+## 4. Desain Antarmuka Real-Time (Bukan Slide & Bukan Dashboard Tabel Biasa)
+
+Dibangun menggunakan **React + Vite + TypeScript + `@solana/web3.js`**, dikombinasikan dengan **WebSocket stream + fast polling (`250ms`)** ke container Docker serta **Solana WebSocket (`onAccountChange` & `onLogs`)**:
+
+1. **Live Container Mesh & PBFT Telemetry Canvas:**
+   - Menampilkan ke-8 container Docker (`7 Validator + 1 Watchdog`) secara *live* lengkap dengan *uptime*, *latency ping*, *view number*, siapa *Leader* saat ini, dan animasi aliran paket `PRE-PREPARE → PREPARE → COMMIT` asli dari trafik antar-container.
+   - Menampilkan status instan ketika container dimatikan (`OFFLINE`), disetel *Byzantine* (`MALICIOUS`), atau ketika Watchdog mendeteksi *ledger hash mismatch*.
+2. **Multi-Node Ledger Explorer (Perbandingan Ledger Tiap Container + Solana Devnet):**
+   - Menampilkan isi blok lokal yang tersimpan di masing-masing container (`Block #`, `PrevHash`, `StateHash`, `PBFT Signatures 5/7`) bersandingan langsung dengan status finalitas & tautan **Solana Explorer Devnet** (`tx signature`, *slot*, *fee lamports*).
+   - Dilengkapi tombol uji integritas: modifikasi 1 record di DB lokal satu container → Watchdog & UI langsung menyalakan alarm merah *Tampered Node Detected* dan mengisolasi node tersebut!
+3. **Live Action & Chaos Control Console (Multi-Aktor):**
+   - **Tab Donatur Publik:** Koneksi Phantom/Solflare Wallet untuk donasi SOL Devnet nyata + pelacak jejak dana *end-to-end* & alat cek keaslian file foto (`SHA-256` di browser).
+   - **Tab Operasional (NGO, BPBD, Vendor):** Ajukan proposal logistik, terbitkan batch QR, unggah bukti lapangan, dan tanda tangani verifikasi `2-of-3`.
+   - **Tab Konsorsium & BPK Audit:** Pantau kuorum, jalankan *freeze/dispute* BPK, rotasi kunci validator bocor, serta tombol simulasi **Boss 1 (Uji Kolusi Sektor)**, **Boss 2 (Kill Leader / View Change)**, dan **Boss 3 (Injeksi Bukti Palsu)**.
+
+---
+
+## 5. Pembagian Modul Spesifik 4 Anggota Tim (Bukti Kontribusi Git Jelas)
+
+| Anggota Kelompok | Tanggung Jawab Kode Utama | Branch Git |
 | :--- | :--- | :--- |
-| **7 Validator Konsorsium** (BNPB, Kemensos, BAZNAS, BPK, OJK, Bank BUMN, NGO/PMI) | `ValidatorInfo { address account; Sector sector; string orgName; bool active; }` + `VALIDATOR_ROLE` | `approveCampaign()`, `voteProposal()` (kuorum `5/7`), `voteRevokeValidator()` (CRL saat kunci bocor/curang). |
-| **BPK (Auditor Independen)** | Validator Sektor `AUDITOR` + `AUDITOR_ROLE` | Seluruh hak validator + `flagDispute(proposalId, reasonHash)` untuk menahan pencairan mencurigakan sebelum dana keluar. |
-| **NGO & Yayasan Penyalur** | `NGO_PROPOSER_ROLE` | `createProcurementProposal()`, `attestFieldDelivery()` (pihak 1 dari 3). |
-| **Pemda / BPBD Daerah** | `BPBD_POSKO_ROLE` | `registerPoskoNeed()`, `attestFieldDelivery()` (pihak 2 dari 3). |
-| **Vendor Logistik** | `VENDOR_ROLE` (wajib terverifikasi & tidak terafiliasi) | `submitShipmentManifest()` (hash resi & batch QR — pihak 3 dari 3), menerima transfer dana otomatis dari Escrow. |
-| **Donatur & Platform Crowdfunding** | Publik (*permissionless deposit*) / `CROWDFUND_ROLE` | `donate(campaignId, message)` — menyetor dana ke escrow kampanye & menerima event resi *on-chain* yang bisa dilacak via *tx hash*. |
-| **Universitas, Jurnalis & Publik** | *Read-only* RPC / Event Indexer | Memanggil seluruh *view functions* & memantau log event mutasi dana, voting validator, dan hash bukti tanpa perlu akun khusus. |
-
-### B. Implementasi Mitigasi Keamanan AF3 di Level Kode (30% Bobot)
-
-1. **Mitigasi Boss 1 (Anti-Kolusi Lintas Sektor):**
-   - Enum `Sector { GOVERNMENT, PHILANTHROPY, AUDITOR, FINANCE, CIVIL_SOCIETY }`.
-   - Saat mendaftarkan/mengganti validator, kontrak memeriksa `sectorCount[sector] < 2` (bahkan `<= 1` untuk sektor tunggal bila ingin persis tabel AF3: Pemerintah 2, Filantropi 1, Auditor 1, Keuangan 2, Sipil 1). Percobaan menambah validator ke-3 pada satu sektor otomatis `revert SectorQuotaExceeded()`.
-2. **Mitigasi Kritik Sosial AF3 (*Separation of Duties* & Konflik Kepentingan):**
-   - Pengusul (`proposer` NGO), `vendor` tujuan pencairan, dan alamat `validator` yang memberi suara wajib berbeda (`require(msg.sender != proposal.vendor && msg.sender != proposal.proposer)`).
-   - Pencairan dibagi atau dikunci hingga kuorum `5 dari 7` validator menyetujui (`QUORUM = 5`).
-3. **Mitigasi Boss 2 (*Liveness* / Ketahanan Gangguan & *Reentrancy*):**
-   - Tidak bergantung pada 1 alamat admin tunggal untuk menyetujui pencairan: walau 2 dari 7 validator tidak aktif/mati, 5 validator sisanya tetap dapat meloloskan pencairan darurat.
-   - Menggunakan pola `Checks-Effects-Interactions` + `ReentrancyGuard` saat mentransfer dana keluar dari kontrak Escrow ke Vendor.
-4. **Mitigasi Boss 3 (Anti-Data Sampah `2-of-3` & Pencabutan Kunci Bocor):**
-   - **Client-side Hashing & UU PDP:** Foto serah terima, manifes QR paket, dan daftar penerima di-*hash* (`SHA-256`) di browser; hanya *hash* dan kode posko/batch yang disimpan *on-chain* (nol data NIK/PII di blockchain).
-   - **Multi-Party Field Oracle (`2-of-3`):** Bukti distribusi ke penerima baru berstatus `DELIVERY_VERIFIED` (dan membuka pencairan tahap akhir/pelunasan vendor) setelah minimal **2 dari 3 aktor lapangan berbeda** (`Vendor`, `NGO`, `BPBD`) menandatangani kecocokan *hash* bukti yang sama.
-   - **Key Compromise Recovery (CRL On-Chain):** Jika kunci salah satu lembaga bocor, kuorum validator sehat dapat memanggil `replaceValidator(compromisedAddr, newAddr)` tanpa menghentikan kampanye yang sedang berjalan.
+| **1. Muhammad Sulthan Arif Rizky Prasetyo** (`2310101001`) | **Anchor Smart Contract — Governance & RBAC (`programs/chainrelief/src/governance.rs`)**: `ConsortiumConfig` PDA, validasi kuota `≤ 2/sektor`, manajemen role aktor, dan instruksi rotasi/pencabutan kunci validator (CRL) + Bab Arsitektur & Konsensus (jika ambil Opsi C). | `feat/solana-governance-rbac` |
+| **2. Mickhael Niklas** (`2310101003`) | **Anchor Smart Contract — Escrow & Verification (`programs/chainrelief/src/escrow.rs` & `proof.rs`)**: `Campaign` vault SOL, `donate`, `ProcurementProposal`, *Separation of Duties*, auto-release kuorum `5/7`, `flag_dispute` BPK, serta verifikasi bukti lapangan `2-of-3`. | `feat/solana-escrow-proof` |
+| **3. Farell Alvaro Theriono** (`2310101007`) | **Docker Multi-Container PBFT Engine & Real-Time Gateway (`services/node/` & `docker-compose.yml`)**: Pembuatan Docker image `chainrelief-node`, protokol P2P PBFT (`Pre-Prepare/Prepare/Commit/View-Change`), penyimpanan local ledger per volume container, `watchdog-univ`, serta WebSocket + Fast-Polling Gateway & jembatan signer ke Solana Devnet. | `feat/docker-pbft-nodes` |
+| **4. Andrew Jatzen Lay** (`2310101010`) | **Real-Time Observatory Web UI, Test Suite & Dokumentasi (`web/` & `tests/`)**: Visualisasi *live* topologi container & ledger diff, integrasi wallet Solana Devnet, halaman operasional & verifikasi file `SHA-256`, pengujian skenario Boss 1–3, benchmark biaya transaksi (lamports) & latensi, serta `README.md`. | `feat/realtime-observatory-ui` |
 
 ---
 
-## 3. Desain Antarmuka Web dApp (Frontend)
+## 6. Tahapan Eksekusi & Kriteria Verifikasi (*Goal-Driven Execution*)
 
-Dibangun mengikuti panduan `.agents/skills/modern-web-guidance` (HTML semantik, `<dialog>` native, dark mode konsisten dengan identitas visual ChainRelief, responsif, aksesibel) dengan **4 tampilan utama**:
-
-1. **Public Transparency & Donation Portal (Tanpa Login Wallet Bisa Lacak):**
-   - Daftar kampanye bencana aktif, bar progres dana terkumpul vs tersalurkan, form donasi via MetaMask, serta **End-to-End Tx Tracker** (`Donasi Masuk → Escrow → Voting 5/7 Validator → Pencairan Vendor → Bukti Lapangan 2/3 + Verifikasi Hash File`).
-   - Fitur **Verifikasi Keaslian Foto/Dokumen Publik:** pengunjung/jurnalis dapat memilih file bukti lokal, aplikasi menghitung `SHA-256` di browser dan mencocokkannya langsung dengan *hash* yang tercatat di *on-chain* (ubah 1 piksel → langsung terdeteksi tidak cocok!).
-2. **Consortium Validator Room (7 Lembaga):**
-   - Visualisasi kuota sektor (`2/2 Pemerintah`, `2/2 Keuangan`, `1/1 BPK`, `1/1 BAZNAS`, `1/1 NGO/PMI`), daftar proposal pengadaan menunggu voting (`x / 5` suara), serta panel rotasi validator jika kunci bocor.
-3. **Field Operations Desk (NGO, BPBD, Vendor):**
-   - Form pembuatan proposal pengadaan (NGO), upload manifest & generator QR batch bantuan (Vendor), serta panel tanda tangan bukti lapangan `2-of-3` (NGO, BPBD, Vendor).
-4. **Real-Time Audit Console (BPK, Universitas & Jurnalis):**
-   - Arus kas *real-time* seluruh blok/event, indikator kepatuhan *Separation of Duties*, dan tombol `Flag / Freeze Proposal` khusus peran Auditor BPK.
-
----
-
-## 4. Pembagian Modul Spesifik 4 Anggota Tim
-
-Sesuai ketentuan wajib UAS (*"setiap mahasiswa wajib mencantumkan pembagian modul/fitur yang spesifik serta membuktikan kontribusi kode masing-masing secara jelas"*), alur kerja menggunakan **Git Feature Branches + Pull Request per anggota**:
-
-| Anggota Kelompok | Modul Smart Contract / Backend | Modul Frontend / Pengujian / Dokumen | Branch Git Utama |
-| :--- | :--- | :--- | :--- |
-| **1. Muhammad Sulthan Arif Rizky Prasetyo** (`2310101001`) | **`ConsortiumGovernance.sol`**: Struktur 7 validator lintas 5 sektor, *hard-cap* kuota `≤ 2` per sektor, registrasi role non-voting (NGO, BPBD, Vendor), dan mekanisme kuorum pencabutan/rotasi validator (CRL). | Halaman **Consortium Validator Room** (panel status 7 validator, kuota sektor, & manajemen anggota konsorsium) + Bab Arsitektur & Konsensus pada paper. | `feat/governance-rbac` |
-| **2. Mickhael Niklas** (`2310101003`) | **`DisasterCampaignEscrow.sol`**: Siklus kampanye bencana, fungsi `donate()`, pengajuan `ProcurementProposal`, validasi *Separation of Duties* & anti-konflik kepentingan, serta pencairan otomatis saat kuorum `5/7` tercapai. | Halaman **Public Donation Portal** (katalog kampanye, koneksi wallet donasi, & voting pencairan proposal) + Bab Pendahuluan & Tinjauan Pustaka pada paper. | `feat/campaign-escrow` |
-| **3. Farell Alvaro Theriono** (`2310101007`) | **`FieldProofVerification.sol` & Web3 Integration**: Penyimpanan *hash* bukti lapangan patuh UU PDP, logika verifikasi multi-pihak `2-of-3` (NGO, BPBD, Vendor), fitur `flagDispute()` Auditor, serta script deploy Sepolia. | Halaman **Field Operations Desk & End-to-End Hash Verifier** (client-side `SHA-256` file checker, generator QR paket, timeline jejak dana) + Integrasi ABI Frontend. | `feat/field-proof-ui` |
-| **4. Andrew Jatzen Lay** (`2310101010`) | **Test Suite, Security Simulation & Benchmark (`test/`)**: Unit & integration test lengkap, skenario serangan Boss 1–3, serta script perekam metrik *Gas Fee* & latensi transaksi otomatis untuk data riset. | Halaman **Real-Time Audit Console (BPK & Watchdog)** + penyusunan `README.md` lengkap + Bab Hasil Pengujian & Analisis Keamanan pada paper Opsi C. | `feat/audit-security-tests` |
+1. **Tahap 1 — Struktur Monorepo & Setup Toolchain (Solana/Anchor + Docker + Web)**
+   - *Verify:* Konfigurasi workspace siap; `docker compose config` valid dan toolchain Rust/Anchor + TypeScript terkonfirmasi berjalan di mesin pengembangan.
+2. **Tahap 2 — Implementasi & Uji Anchor Program (`chainrelief`)**
+   - *Verify:* Seluruh instruksi (`initialize`, `donate`, `create_proposal`, `approve_proposal` 5/7, `flag_dispute`, `submit_and_attest_proof` 2/3, serta skenario *revert* kuota sektor `> 2` dan *Separation of Duties*) lulus *automated test* dan berhasil di-deploy ke **Solana Devnet**.
+3. **Tahap 3 — Implementasi Docker Image `chainrelief-node` & Jaringan 8+ Container**
+   - *Verify:* `docker compose up -d --build` menjalankan 7 container validator + 1 container watchdog + 1 gateway; setiap container memiliki ledger sendiri, berhasil mencapai kuorum PBFT `5/7`, tetap berjalan saat `docker stop` dilakukan pada 2 container validator, dan mengeksekusi transaksi ke **Solana Devnet**.
+4. **Tahap 4 — Implementasi Antarmuka Real-Time Observatory & Integrasi Wallet**
+   - *Verify:* UI memperbarui status container, fase PBFT, ledger per node, dan saldo/event Solana Devnet secara *real-time* (`< 300ms` tanpa refresh manual); alur donasi dari wallet sampai verifikasi bukti lapangan `2/3` berjalan tuntas tanpa error.
+5. **Tahap 5 — Benchmark Pengujian & Luaran Akhir (`README.md`, Skrip Demo, & Opsi C)**
+   - *Verify:* Tabel pengujian *transaction fee* (lamports), latensi PBFT antar-container vs finalitas Solana Devnet, bukti tangkapan layar skenario mitigasi Boss 1–3, dan panduan `README.md` siap dikumpulkan.
 
 ---
 
-## 5. Tahapan Pelaksanaan & Kriteria Verifikasi (*Goal-Driven Plan*)
+## 7. Konfirmasi Singkat Sebelum Eksekusi Kode
 
-Mengikuti prinsip *Goal-Driven Execution*, setiap tahap memiliki kriteria verifikasi yang konkret sebelum lanjut ke tahap berikutnya:
-
-1. **Tahap 1 — Setup Monorepo & Kerangka Kontrak (`packages/contracts` & `packages/web`)**
-   - *Aktivitas:* Inisialisasi Git, struktur folder kontrak (Hardhat + OpenZeppelin minimal bila diperlukan atau kontrak modular bersih) dan frontend (Vite + React + TypeScript + `viem`), aturan `.gitignore`, dan konfigurasi akun uji 7 validator.
-   - *Verify:* `npm run build` di kedua paket berjalan bersih tanpa error kompilasi.
-2. **Tahap 2 — Implementasi 3 Modul Smart Contract Inti**
-   - *Aktivitas:* Implementasi `ConsortiumGovernance`, `DisasterCampaignEscrow`, dan `FieldProofVerification` (atau terintegrasi bersih dalam `ChainRelief.sol` yang mewarisi modul-modul per anggota agar mudah diverifikasi di Etherscan namun file sumber tetap terpisah per kontributor!).
-   - *Verify:* Seluruh alur positif (`Kampanye → Donasi → Proposal → 5/7 Vote → Pencairan Tahap 1 → 2/3 Bukti Lapangan → Pelunasan`) lulus uji lokal.
-3. **Tahap 3 — Pengujian Skenario Mitigasi Keamanan AF3 & Pengambilan Data Metrik**
-   - *Aktivitas:* Tulis & jalankan *automated test* yang membuktikan:
-     - Pendaftaran validator ke-3 di sektor yang sama ditolak (`Boss 1`).
-     - Pencairan dengan hanya 4 suara (`< 5` kuorum) ditolak; dengan 5 suara (walau 2 node diam/mati) tetap berhasil (`Boss 1 & Boss 2`).
-     - Pengusul yang menunjuk alamat sendiri sebagai vendor ditolak (*Separation of Duties*).
-     - Bukti lapangan yang diubah 1 byte atau baru ditandatangani 1 pihak belum mencairkan pelunasan (`Boss 3`).
-     - Pencabutan kunci validator bocor & penggantian alamat berjalan mulus (`Boss 3`).
-   - *Verify:* `npx hardhat test` lulus 100% + menghasilkan tabel otomatis *Gas Used* per fungsi (`donate`, `createProposal`, `voteProposal`, `submitProof`, `attestDelivery`, `flagDispute`).
-4. **Tahap 4 — Deployment ke Testnet & Eksekusi Transaksi Nyata**
-   - *Aktivitas:* Deploy kontrak ke **Ethereum Sepolia Testnet**, verifikasi kode sumber di Sepolia Etherscan, dan jalankan minimal 1 siklus skenario bencana penuh secara *on-chain* untuk merekam *tx hash* nyata dan latensi konfirmasi.
-   - *Verify:* Tautan kontrak di Sepolia Etherscan berstatus *Verified* dan memiliki riwayat transaksi lengkap untuk tiap aktor.
-5. **Tahap 5 — Implementasi Frontend Web dApp & Integrasi Wallet**
-   - *Aktivitas:* Bangun 4 tampilan berbasis peran + fitur *Read-Only Demo Mode* (agar penguji yang belum memasang wallet tetap bisa mengeksplorasi seluruh jejak *tx hash* dan memverifikasi *hash* file bukti di browser, sementara mode MetaMask aktif untuk transaksi *live*).
-   - *Verify:* Uji alur *end-to-end* di browser berjalan mulus tanpa *console error* dan responsif.
-6. **Tahap 6 — Finalisasi Luaran Wajib & Bonus Karya Ilmiah (Opsi C +15%)**
-   - *Aktivitas:*
-     - Penyusunan `README.md` lengkap (arsitektur AF3, pemetaan RBAC, alasan jaringan/konsensus, tabel kontribusi 4 anggota, panduan instalasi & cara pakai).
-     - Pembuatan naskah & perekaman **Video Live Demo** (ringkasan AF3 2 menit + live demo dApp dari donasi masuk hingga audit BPK & uji penolakan manipulasi 5–6 menit).
-     - *(Bonus Opsi C)* Penyusunan **Draft Artikel Ilmiah 6–8 Halaman standar SINTA** lengkap dengan tabel *Gas Fee*, grafik latensi transaksi Sepolia, hasil uji matriks skenario serangan Boss 1–3, dan tangkapan layar eksekusi.
-   - *Verify:* Seluruh 4 poin *Deliverables* LMS tersedia dan teruji dari repositori bersih (`git clone` → `npm install` → jalan).
-
----
-
-## 6. Pertanyaan Klarifikasi Sebelum Mulai Coding
-
-Sebelum saya mulai menyiapkan kerangka kode proyek di folder `d:\blockchain\uas-bc`, mohon konfirmasi 3 hal singkat berikut:
-
-1. **Pilihan Jaringan Utama:** Apakah Anda setuju menggunakan **Opsi A (Ethereum Sepolia Testnet dengan Solidity + Frontend Web React/Vite)** sebagai target utama? *(Atau ingin sekalian disiapkan `docker-compose` lokal Hyperledger Besu QBFT, atau justru memilih Hyperledger Fabric / Solana Devnet?)*
-2. **Komponen Bonus Opsi C (+15% Karya Ilmiah):** Apakah kelompok Anda juga mengambil **Opsi C (Draft Jurnal SINTA 6–8 halaman)** sehingga script pengujian *gas fee* & latensi langsung saya rancang untuk menghasilkan tabel/data siap masuk jurnal?
-3. **Skema Pembagian Kontribusi Tim:** Apakah pembagian tugas 4 anggota pada **Bagian 4** di atas sudah cocok, atau ada penyesuaian peran khusus (misalnya siapa yang fokus Smart Contract vs Frontend vs Paper)?
+1. Apakah skema **1 Docker Image (`chainrelief-node`) → 8 Container Node (7 Validator + 1 Watchdog) yang menjalankan PBFT lokal & terhubung ke Smart Contract Anchor di Solana Devnet** ini sudah persis seperti bayangan Anda?
+2. Apakah kelompok Anda juga mengambil **Bonus Opsi C (Artikel Ilmiah SINTA +15%)**?
+3. Apakah di laptop Anda saat ini sudah terpasang **Docker Desktop** dan **Rust / Solana CLI / Anchor**, atau perlu saya cek & siapkan workflow kompilasi/deploy yang paling praktis (termasuk opsi build di dalam Docker bila Anchor belum terpasang di Windows)?

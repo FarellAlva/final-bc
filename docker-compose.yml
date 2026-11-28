@@ -1,0 +1,226 @@
+x-node-common: &node-common
+  image: chainrelief-node:latest
+  build:
+    context: ./services/node
+    dockerfile: Dockerfile
+  volumes:
+    - ./keys:/keys:ro
+  restart: unless-stopped
+
+services:
+  solana-svm:
+    image: chainrelief-solana:latest
+    container_name: cr-solana-svm
+    volumes:
+      - ./:/workspace
+    ports:
+      - "8899:8899"
+      - "8900:8900"
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - >
+        export PATH=/opt/solana/solana-release/bin:$$PATH &&
+        solana-test-validator
+        --reset
+        --ledger /tmp/chainrelief-svm-ledger
+        --bind-address 0.0.0.0
+        --rpc-port 8899
+        --bpf-program DYUG3RznvF1f9BjX1f48AEkhzLUyxes82NFsnDbSpD8u /workspace/target/deploy/chainrelief.so
+        --quiet
+    restart: unless-stopped
+
+  val-0-bnpb:
+    <<: *node-common
+    container_name: cr-val-0-bnpb
+    environment:
+      NODE_ROLE: validator
+      NODE_INDEX: "0"
+      PORT: "4100"
+      KEYS_DIR: /keys
+      DATA_DIR: /data
+      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
+      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
+    volumes:
+      - ./keys:/keys:ro
+      - vol-ledger-0:/data
+    ports:
+      - "4100:4100"
+    depends_on:
+      - solana-svm
+
+  val-1-kemensos:
+    <<: *node-common
+    container_name: cr-val-1-kemensos
+    environment:
+      NODE_ROLE: validator
+      NODE_INDEX: "1"
+      PORT: "4101"
+      KEYS_DIR: /keys
+      DATA_DIR: /data
+      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
+      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
+    volumes:
+      - ./keys:/keys:ro
+      - vol-ledger-1:/data
+    ports:
+      - "4101:4101"
+    depends_on:
+      - solana-svm
+
+  val-2-baznas:
+    <<: *node-common
+    container_name: cr-val-2-baznas
+    environment:
+      NODE_ROLE: validator
+      NODE_INDEX: "2"
+      PORT: "4102"
+      KEYS_DIR: /keys
+      DATA_DIR: /data
+      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
+      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
+    volumes:
+      - ./keys:/keys:ro
+      - vol-ledger-2:/data
+    ports:
+      - "4102:4102"
+    depends_on:
+      - solana-svm
+
+  val-3-bpk:
+    <<: *node-common
+    container_name: cr-val-3-bpk
+    environment:
+      NODE_ROLE: validator
+      NODE_INDEX: "3"
+      PORT: "4103"
+      KEYS_DIR: /keys
+      DATA_DIR: /data
+      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
+      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
+    volumes:
+      - ./keys:/keys:ro
+      - vol-ledger-3:/data
+    ports:
+      - "4103:4103"
+    depends_on:
+      - solana-svm
+
+  val-4-ojk:
+    <<: *node-common
+    container_name: cr-val-4-ojk
+    environment:
+      NODE_ROLE: validator
+      NODE_INDEX: "4"
+      PORT: "4104"
+      KEYS_DIR: /keys
+      DATA_DIR: /data
+      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
+      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
+    volumes:
+      - ./keys:/keys:ro
+      - vol-ledger-4:/data
+    ports:
+      - "4104:4104"
+    depends_on:
+      - solana-svm
+
+  val-5-bank:
+    <<: *node-common
+    container_name: cr-val-5-bank
+    environment:
+      NODE_ROLE: validator
+      NODE_INDEX: "5"
+      PORT: "4105"
+      KEYS_DIR: /keys
+      DATA_DIR: /data
+      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
+      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
+    volumes:
+      - ./keys:/keys:ro
+      - vol-ledger-5:/data
+    ports:
+      - "4105:4105"
+    depends_on:
+      - solana-svm
+
+  val-6-ngo:
+    <<: *node-common
+    container_name: cr-val-6-ngo
+    environment:
+      NODE_ROLE: validator
+      NODE_INDEX: "6"
+      PORT: "4106"
+      KEYS_DIR: /keys
+      DATA_DIR: /data
+      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
+      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
+    volumes:
+      - ./keys:/keys:ro
+      - vol-ledger-6:/data
+    ports:
+      - "4106:4106"
+    depends_on:
+      - solana-svm
+
+  watchdog-univ:
+    <<: *node-common
+    container_name: cr-watchdog-univ
+    environment:
+      NODE_ROLE: watchdog
+      NODE_ID: watchdog-univ
+      PORT: "4107"
+      KEYS_DIR: /keys
+      DATA_DIR: /data
+      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
+    volumes:
+      - ./keys:/keys:ro
+      - vol-ledger-watchdog:/data
+    ports:
+      - "4107:4107"
+    depends_on:
+      - val-0-bnpb
+      - val-1-kemensos
+      - val-2-baznas
+      - val-3-bpk
+      - val-4-ojk
+      - val-5-bank
+      - val-6-ngo
+
+  realtime-gateway:
+    <<: *node-common
+    container_name: cr-realtime-gateway
+    environment:
+      NODE_ROLE: gateway
+      PORT: "4000"
+      KEYS_DIR: /keys
+      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
+      WATCHDOG_URL: http://watchdog-univ:4107
+    volumes:
+      - ./keys:/keys:ro
+    ports:
+      - "4000:4000"
+    depends_on:
+      - solana-svm
+      - watchdog-univ
+
+  web-ui:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    image: chainrelief-web:latest
+    container_name: cr-web-ui
+    ports:
+      - "3000:3000"
+    depends_on:
+      - realtime-gateway
+    restart: unless-stopped
+
+volumes:
+  vol-ledger-0:
+  vol-ledger-1:
+  vol-ledger-2:
+  vol-ledger-3:
+  vol-ledger-4:
+  vol-ledger-5:
+  vol-ledger-6:
+  vol-ledger-watchdog:

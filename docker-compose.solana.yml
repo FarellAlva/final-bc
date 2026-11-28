@@ -1,0 +1,25 @@
+services:
+  solana-builder:
+    build:
+      context: ./programs
+      dockerfile: Dockerfile.solana
+    image: chainrelief-solana:latest
+    volumes:
+      - ./:/workspace
+      - solana-cargo-cache:/usr/local/cargo/registry
+      - solana-tools-cache:/root/.cache/solana
+    working_dir: /workspace
+    entrypoint: ["/bin/bash", "-c"]
+    command: ["export PATH=/opt/solana/solana-release/bin:$$PATH && cd /workspace/programs/chainrelief && cargo-build-sbf --manifest-path Cargo.toml --sbf-out-dir /workspace/target/deploy && ls -lh /workspace/target/deploy/chainrelief.so"]
+
+  solana-deployer:
+    image: chainrelief-solana:latest
+    volumes:
+      - ./:/workspace
+    working_dir: /workspace
+    entrypoint: ["/bin/bash", "-c"]
+    command: ["export PATH=/opt/solana/solana-release/bin:$$PATH && solana config set --url https://api.devnet.solana.com --keypair /workspace/keys/deployer.secret.json && solana balance && solana program deploy /workspace/target/deploy/chainrelief.so --program-id /workspace/keys/program-chainrelief.secret.json --keypair /workspace/keys/deployer.secret.json --with-compute-unit-price 1000"]
+
+volumes:
+  solana-cargo-cache:
+  solana-tools-cache:

@@ -1,0 +1,80 @@
+{
+  "deployer": {
+    "id": "deployer",
+    "label": "Consortium Deployer & Fee Relayer",
+    "sector": "SYSTEM",
+    "pubkey": "HDm694WqpFEVZU1vGVHVksQ5uycEDVfjUVP5zkPsGNbi"
+  },
+  "program-chainrelief": {
+    "id": "program-chainrelief",
+    "label": "ChainRelief Solana Program ID",
+    "sector": "PROGRAM",
+    "pubkey": "DYUG3RznvF1f9BjX1f48AEkhzLUyxes82NFsnDbSpD8u"
+  },
+  "val-0-bnpb": {
+    "id": "val-0-bnpb",
+    "label": "BNPB",
+    "sector": "GOVERNMENT",
+    "pubkey": "4BHiNi6HcUvXJxtdoDn8Ahcyk7jPQHD7NbLTsxCsNRfF"
+  },
+  "val-1-kemensos": {
+    "id": "val-1-kemensos",
+    "label": "Kemensos",
+    "sector": "GOVERNMENT",
+    "pubkey": "9rHx89SxJGzQ2JnyM8mkQrLT2kVdjH7BmTTXq9smhnXt"
+  },
+  "val-2-baznas": {
+    "id": "val-2-baznas",
+    "label": "BAZNAS",
+    "sector": "PHILANTHROPY",
+    "pubkey": "4DRHPoyRqXa1Y7y1u2YUuEJko5RTaRHkXkgAmngeakvu"
+  },
+  "val-3-bpk": {
+    "id": "val-3-bpk",
+    "label": "BPK (Auditor)",
+    "sector": "AUDITOR",
+    "pubkey": "HCQE4TFQH1BbteXqw1dL3g5QLd5FeUCZedJYoRkoABoz"
+  },
+  "val-4-ojk": {
+    "id": "val-4-ojk",
+    "label": "OJK",
+    "sector": "FINANCE",
+    "pubkey": "4BuAnCwMXggAK4KQ94oVXyy9eSp6TWYiYUxzwUqQthhm"
+  },
+  "val-5-bank": {
+    "id": "val-5-bank",
+    "label": "Bank Penyalur BUMN",
+    "sector": "FINANCE",
+    "pubkey": "3TU7RQB2E9KVZP3qWsSKA4LS62VvYVNv86sapjKM5faM"
+  },
+  "val-6-ngo": {
+    "id": "val-6-ngo",
+    "label": "Konsorsium NGO / PMI",
+    "sector": "CIVIL_SOCIETY",
+    "pubkey": "EEij5DsYmuCTzXQZgoeAmhjhPvWfysDEbq8uUgEWPQgt"
+  },
+  "actor-ngo-proposer": {
+    "id": "actor-ngo-proposer",
+    "label": "Yayasan Tanggap Darurat (NGO Proposer)",
+    "sector": "FIELD_NGO",
+    "pubkey": "AVUem76Nv64h4zs5GUD6T7vpqjfZT1EdvsQY2HMe8mYD"
+  },
+  "actor-bpbd-posko": {
+    "id": "actor-bpbd-posko",
+    "label": "BPBD Posko Wilayah Terdampak",
+    "sector": "FIELD_BPBD",
+    "pubkey": "AZd749ZvdUvA3s8bGhVtmB4NZWkgKTphhZ4CvpHTBmo"
+  },
+  "actor-vendor-logistik": {
+    "id": "actor-vendor-logistik",
+    "label": "PT Logistik Nusantara (Verified Vendor)",
+    "sector": "FIELD_VENDOR",
+    "pubkey": "ED5aMeFfr9noRdARrYSWUTCMD52PnhsWfcM5YD4AvWQW"
+  },
+  "watchdog-univ": {
+    "id": "watchdog-univ",
+    "label": "Watchdog Universitas & Jurnalis",
+    "sector": "WATCHDOG",
+    "pubkey": "D6Pe1KC7BaNLrzqQqtkeiyyjcfoRqLvtjLYEZ1bM2pZK"
+  }
+}

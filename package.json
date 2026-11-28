@@ -1,0 +1,21 @@
+{
+  "name": "chainrelief-uas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ChainRelief UAS dApp: Solana Devnet Smart Contract + Multi-Container Docker PBFT Consortium + Real-Time Observatory",
+  "type": "module",
+  "scripts": {
+    "keys:init": "node scripts/init-keys.mjs",
+    "solana:build": "docker compose -f docker-compose.solana.yml run --rm solana-builder",
+    "solana:deploy": "docker compose -f docker-compose.solana.yml run --rm solana-deployer",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "test": "node tests/security-and-pbft.test.mjs",
+    "benchmark": "node tests/benchmark-devnet.mjs"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.98.0",
+    "ws": "^8.18.0"
+  }
+}
