@@ -129,7 +129,9 @@ export function startValidatorContainer(opts: {
   const keypair = loadKeypair(opts.keysDir, opts.nodeId);
   const pubkey = keypair.publicKey.toBase58();
   const ledger = new LocalNodeLedger(opts.dataDir, opts.nodeId);
-  const solana = new ChainReliefSolanaBridge(opts.solanaRpcUrl, opts.keysDir);
+  let rpcUrl = opts.solanaRpcUrl;
+  let solana: ChainReliefSolanaBridge | null = null;
+  const getSolana = () => (solana ??= new ChainReliefSolanaBridge(rpcUrl, opts.keysDir));
   const startedAt = Date.now();
 
   let currentView = 0;
@@ -254,8 +256,11 @@ export function startValidatorContainer(opts: {
 
     if (req.method === 'POST' && url.pathname === '/admin/set-rpc') {
       const body = await readBody(req);
-      if (body.rpcUrl) solana.setRpcUrl(String(body.rpcUrl));
-      return sendJson(res, 200, { ok: true, rpcUrl: solana.rpcUrl });
+      if (body.rpcUrl) {
+        rpcUrl = String(body.rpcUrl);
+        if (solana) solana.setRpcUrl(rpcUrl);
+      }
+      return sendJson(res, 200, { ok: true, rpcUrl });
     }
 
     if (req.method === 'POST' && url.pathname === '/admin/tamper') {
@@ -514,7 +519,7 @@ export function startValidatorContainer(opts: {
       }
       const body = await readBody(req);
       try {
-        const metric = await solana.approveProposalByValidator(
+        const metric = await getSolana().approveProposalByValidator(
           keypair,
           Number(body.campaignId),
           Number(body.proposalId),
@@ -538,7 +543,7 @@ export function startValidatorContainer(opts: {
       }
       const body = await readBody(req);
       try {
-        const metric = await solana.approveCampaignClose(
+        const metric = await getSolana().approveCampaignClose(
           keypair,
           Number(body.campaignId),
           Number(body.destinationCampaignId)
@@ -725,7 +730,7 @@ export function startWatchdogContainer(opts: {
 
   setInterval(() => {
     void runWatchdogCycle();
-  }, 400);
+  }, 1000);
   void runWatchdogCycle();
 
   const server = http.createServer((req, res) => {

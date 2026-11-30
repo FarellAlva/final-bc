@@ -6,6 +6,7 @@ import type { NodeView } from '../lib/status';
 
 export interface Snapshot {
   rpcUrl: string;
+  publicRpcUrl?: string;
   programId: string;
   deployerPubkey: string;
   actors?: { ngoProposer?: string; bpbdPosko?: string; verifiedVendor?: string; bpkAuditor?: string };
@@ -34,7 +35,7 @@ interface ClusterContextValue {
 const ClusterContext = createContext<ClusterContextValue | null>(null);
 
 export function ClusterProvider({ children }: { children: ReactNode }) {
-  const [pollMs, setPollMs] = useState(500);
+  const [pollMs, setPollMs] = useState(2500);
   const [wallet, setWallet] = useState<ConnectedWallet | null>(null);
   const { snapshot, wsConnected, beams, callApi, refresh } = useRealtimeCluster(pollMs);
 

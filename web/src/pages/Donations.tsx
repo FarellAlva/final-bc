@@ -33,7 +33,11 @@ export function DonationsPage() {
       async () => {
         if (!snapshot?.onChain?.consortium || wallet?.kind !== 'solana') throw new Error('Connect Phantom and wait for the contract to load');
         const sig = await donateWithPhantom({
-          rpcUrl: snapshot.rpcUrl,
+          rpcUrl: snapshot.rpcUrl.includes('devnet.solana.com')
+            ? snapshot.rpcUrl
+            : (snapshot.publicRpcUrl && !snapshot.publicRpcUrl.includes('solana-svm')
+                ? snapshot.publicRpcUrl
+                : `${window.location.origin}/rpc`),
           programId: snapshot.programId,
           consortiumPda: snapshot.onChain.consortium.pda,
           wallet: wallet.address,

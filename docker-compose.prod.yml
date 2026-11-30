@@ -1,0 +1,116 @@
+services:
+  solana-svm:
+    image: chainrelief-solana:latest
+    container_name: cr-solana-svm
+    volumes:
+      - ./:/workspace
+      - vol-solana-ledger:/solana-ledger
+    ports:
+      - "127.0.0.1:8899:8899"
+    security_opt:
+      - seccomp=./seccomp-solana.json
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - >
+        export PATH=/opt/solana/solana-release/bin:$$PATH &&
+        solana-test-validator
+        --ledger /solana-ledger
+        --rpc-port 8899
+        --limit-ledger-size 10000
+        --rpc-pubsub-worker-threads 1
+        --rpc-pubsub-notification-threads 1
+        --bpf-program /workspace/keys/program-chainrelief.secret.json /workspace/target/deploy/chainrelief.so
+        --quiet
+    mem_limit: 768m
+    cpus: "0.20"
+    init: true
+    restart: unless-stopped
+    networks:
+      default: {}
+      proxy:
+        aliases: [cr-solana-svm]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "2" }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -m 3 -H 'Content-Type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getHealth\"}' http://127.0.0.1:8899 | grep -q '\"ok\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 25s
+
+  cluster:
+    build:
+      context: ./services/node
+      dockerfile: Dockerfile
+    image: chainrelief-node:latest
+    container_name: cr-cluster
+    environment:
+      NODE_ROLE: all
+      PORT: "4000"
+      KEYS_DIR: /keys
+      DATA_DIR: /data
+      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
+      PUBLIC_SOLANA_RPC_URL: ${PUBLIC_SOLANA_RPC_URL:-https://chainrelief.ikeda.cloud/rpc}
+      NODE_OPTIONS: --max-old-space-size=128
+      # Sepolia (read-only). Fill contracts-evm/deployment.sepolia.json after deploying from Remix.
+      SEPOLIA_RPC_URL: ${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}
+      SEPOLIA_DEPLOYMENT: /config/deployment.sepolia.json
+    volumes:
+      - ./keys:/keys:ro
+      - vol-ledgers:/data
+      - ./contracts-evm/deployment.sepolia.json:/config/deployment.sepolia.json:ro
+    ports:
+      - "127.0.0.1:4000:4000"
+    mem_limit: 160m
+    init: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "2" }
+    networks:
+      default: {}
+      proxy:
+        aliases: [cr-cluster]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4000/api/snapshot || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+    depends_on:
+      solana-svm:
+        condition: service_healthy
+
+  web-ui:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    image: chainrelief-web:latest
+    container_name: cr-web-ui
+    mem_limit: 24m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "2" }
+    networks:
+      proxy:
+        aliases: [cr-web-ui]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    depends_on:
+      cluster:
+        condition: service_healthy
+
+volumes:
+  vol-ledgers:
+  vol-solana-ledger:
+
+networks:
+  proxy:
+    external: true
+    name: infra-proxy

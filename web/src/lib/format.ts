@@ -185,7 +185,12 @@ export function friendlyError(message: string): string {
 export function explorerTxUrl(signature: string, rpcUrl: string): string {
   const base = `https://explorer.solana.com/tx/${signature}`;
   if (rpcUrl.includes('devnet.solana.com')) return `${base}?cluster=devnet`;
-  return `${base}?cluster=custom&customUrl=${encodeURIComponent('http://localhost:8899')}`;
+  const isRemoteDomain =
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1';
+  const customRpc = isRemoteDomain ? `${window.location.origin}/rpc` : 'http://localhost:8899';
+  return `${base}?cluster=custom&customUrl=${encodeURIComponent(customRpc)}`;
 }
 
 export function agoText(ts: string, now: number = Date.now()): string {

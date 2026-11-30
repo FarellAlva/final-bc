@@ -97,6 +97,7 @@ export function startGatewayContainer(opts: {
   // starts rounds in the background, so every round goes through this queue.
   const pbftQueue = createSerialQueue();
   let nodeLedgers: Record<string, any> = {};
+  const ledgerMarkers: Record<string, string> = {};
   let watchdogState: any = null;
   let onChainState: any = null;
   const eventStreamLog: any[] = [];
@@ -130,7 +131,7 @@ export function startGatewayContainer(opts: {
     if (pollingNodes) return;
     pollingNodes = true;
     try {
-      const [nodeResults, ledgerResults, wdRes] = await Promise.all([
+      const [nodeResults, wdRes] = await Promise.all([
         Promise.all(
           opts.peers.map(async (peer) => {
             const r = await fetchJsonWithLatency(`${peer.url}/status`, 650);
@@ -160,14 +161,25 @@ export function startGatewayContainer(opts: {
             };
           })
         ),
-        Promise.all(
-          opts.peers.map(async (peer) => {
-            const r = await fetchJsonWithLatency(`${peer.url}/ledger`, 750);
-            return [peer.id, r.ok ? r.data : null] as const;
-          })
-        ),
         fetchJsonWithLatency(`${opts.watchdogUrl}/audit`, 750)
       ]);
+
+      const ledgerResults = await Promise.all(
+        opts.peers.map(async (peer, idx) => {
+          const st = nodeResults[idx];
+          if (!st?.online) return [peer.id, null] as const;
+          const marker = `${st.blockHeight}:${st.tipHash}:${st.ledgerValid}`;
+          if (nodeLedgers[peer.id] && ledgerMarkers[peer.id] === marker) {
+            return [peer.id, nodeLedgers[peer.id]] as const;
+          }
+          const r = await fetchJsonWithLatency(`${peer.url}/ledger`, 750);
+          if (r.ok && r.data) {
+            ledgerMarkers[peer.id] = marker;
+            return [peer.id, r.data] as const;
+          }
+          return [peer.id, nodeLedgers[peer.id] ?? null] as const;
+        })
+      );
 
       clusterNodes = nodeResults;
       const map: Record<string, any> = {};
@@ -210,8 +222,8 @@ export function startGatewayContainer(opts: {
     return chainPollInFlight;
   }
 
-  setInterval(() => void pollContainersFast(), 250);
-  setInterval(() => void pollSolanaState(false), 900);
+  setInterval(() => void pollContainersFast(), 1000);
+  setInterval(() => void pollSolanaState(false), 2500);
 
   /** Executes a genuine PBFT round across the 7 validator containers with automatic View Change if leader is dead/Byzantine! */
   async function executePbftRound(txType: string, payload: Record<string, unknown>): Promise<{
@@ -400,6 +412,7 @@ export function startGatewayContainer(opts: {
     if (req.method === 'GET' && url.pathname === '/api/snapshot') {
       return sendJson(res, 200, {
         rpcUrl: solana.rpcUrl,
+        publicRpcUrl: solana.rpcUrl.includes('devnet.solana.com') ? solana.rpcUrl : (process.env.PUBLIC_SOLANA_RPC_URL || solana.rpcUrl),
         programId: solana.programId.toBase58(),
         deployerPubkey: solana.deployer.publicKey.toBase58(),
         actors: {
