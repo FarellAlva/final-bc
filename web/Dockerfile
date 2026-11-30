@@ -5,9 +5,7 @@ RUN npm install --no-audit --no-fund
 COPY src ./src
 RUN npm run build
 
-FROM node:24-alpine
-WORKDIR /app
-RUN npm install -g serve@14 --no-audit --no-fund
-COPY --from=builder /app/dist ./dist
-EXPOSE 3000
-CMD ["serve", "-s", "dist", "-l", "3000"]
+FROM nginx:stable-alpine
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /app/dist /usr/share/nginx/html
+EXPOSE 80
