@@ -1,5 +1,6 @@
 #![allow(unexpected_cfgs, deprecated)]
 
+pub mod closure;
 pub mod escrow;
 pub mod governance;
 pub mod proof;
@@ -31,6 +32,9 @@ pub fn process_instruction(
         6 => escrow::process_approve_proposal(program_id, accounts),
         7 => escrow::process_flag_dispute(program_id, accounts, payload),
         8 => proof::process_submit_or_attest_proof(program_id, accounts, payload),
+        9 => closure::process_request_campaign_close(program_id, accounts, payload),
+        10 => closure::process_approve_campaign_close(program_id, accounts),
+        11 => closure::process_freeze_campaign_close(program_id, accounts, payload),
         _ => Err(ChainReliefError::InvalidInstruction.into()),
     }
 }

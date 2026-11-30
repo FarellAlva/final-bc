@@ -1,18 +1,31 @@
+import * as Menu from '@radix-ui/react-dropdown-menu';
+import { MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
+import { CloseCampaignDialog } from '../components/CloseCampaignDialog';
 import { useCluster } from '../components/ClusterProvider';
 import { FormDialog } from '../components/FormDialog';
 import { PageHeader, Panel } from '../components/Layout';
+import { StatusDot } from '../components/StatusDot';
 import { useActions } from '../components/Toasts';
+import { campaignState, receivedFromClosures } from '../lib/campaigns';
 import { formatSol } from '../lib/format';
 
 export function CampaignsPage() {
   const { snapshot, callApi } = useCluster();
   const { runAction, busy } = useActions();
   const campaigns: any[] = snapshot?.onChain?.campaigns ?? [];
+  const closures: any[] = snapshot?.onChain?.closures ?? [];
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('Tanggap Darurat Gempa & Tsunami Pesisir');
   const [location, setLocation] = useState('Sulawesi Tengah');
   const [target, setTarget] = useState('8');
+  const [showClosed, setShowClosed] = useState(false);
+  const [closing, setClosing] = useState<any | null>(null);
+  const [freezing, setFreezing] = useState<any | null>(null);
+  const [evidence, setEvidence] = useState('');
+
+  const closedCount = campaigns.filter((c) => !c.active).length;
+  const visible = showClosed ? campaigns : campaigns.filter((c) => c.active);
 
   const create = () =>
     runAction(
@@ -23,6 +36,26 @@ export function CampaignsPage() {
         return r;
       },
       (r: any) => `Campaign ${r.campaignId} created on-chain`
+    );
+
+  const collectVotes = (c: any) =>
+    runAction(
+      `Collect close votes for campaign ${c.campaignId}`,
+      () => callApi(`/api/campaigns/${c.campaignId}/close/consensus`, {}),
+      (r: any) =>
+        `Campaign ${c.campaignId} closed; ${formatSol(r?.closure?.amountMoved ?? 0)} moved to campaign ${r?.closure?.destinationCampaignId ?? '?'}`
+    );
+
+  const freeze = () =>
+    runAction(
+      'Freeze close',
+      async () => {
+        const r = await callApi(`/api/campaigns/${freezing.campaignId}/close/freeze`, { evidence });
+        setFreezing(null);
+        setEvidence('');
+        return r;
+      },
+      'Close frozen by BPK'
     );
 
   return (
@@ -37,31 +70,59 @@ export function CampaignsPage() {
         }
       />
 
-      <Panel title="All campaigns">
-        {campaigns.length === 0 ? (
-          <p className="empty">No campaigns yet. Create one to start collecting donations.</p>
+      <Panel
+        title="All campaigns"
+        aside={
+          closedCount > 0 ? (
+            <label className="check">
+              <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />
+              Show closed campaigns ({closedCount})
+            </label>
+          ) : undefined
+        }
+      >
+        {visible.length === 0 ? (
+          <p className="empty">
+            {campaigns.length === 0 ? 'No campaigns yet. Create one to start collecting donations.' : 'All campaigns are closed.'}
+          </p>
         ) : (
           <div className="table-scroll">
             <table className="table">
               <thead>
                 <tr>
                   <th className="num">No.</th>
-                  <th>Campaign</th>
+                  <th style={{ minWidth: 220 }}>Campaign</th>
+                  <th style={{ whiteSpace: 'nowrap' }}>Status</th>
                   <th>Location</th>
                   <th className="num">Target</th>
                   <th className="num">Donated</th>
                   <th className="num">Paid out</th>
                   <th className="num">Held in escrow</th>
                   <th>Progress</th>
+                  <th aria-label="Actions" />
                 </tr>
               </thead>
               <tbody>
-                {campaigns.map((c) => {
+                {visible.map((c) => {
                   const pct = c.targetLamports ? Math.min(100, Math.round(((c.totalDonated ?? 0) / c.targetLamports) * 100)) : 0;
+                  const state = campaignState(c, closures);
+                  const received = receivedFromClosures(c.pda, closures);
+                  const voting = state.closure?.statusName === 'VOTING';
                   return (
                     <tr key={c.pda}>
                       <td className="num">{c.campaignId}</td>
-                      <td>{c.title}</td>
+                      <td>
+                        {c.title}
+                        {state.label === 'Closed' && state.closure && (
+                          <div className="muted">
+                            Moved {formatSol(state.closure.amountMoved)} to campaign {state.closure.destinationCampaignId ?? '?'}
+                          </div>
+                        )}
+                        {received > 0 && <div className="muted">Includes {formatSol(received)} from closed campaigns</div>}
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <StatusDot tone={state.tone}>{state.label}</StatusDot>
+                      </td>
                       <td>{c.location}</td>
                       <td className="num">{formatSol(c.targetLamports)}</td>
                       <td className="num">{formatSol(c.totalDonated)}</td>
@@ -74,6 +135,33 @@ export function CampaignsPage() {
                           </div>
                           <span className="muted">{pct}%</span>
                         </div>
+                      </td>
+                      <td>
+                        {c.active && (
+                          <Menu.Root>
+                            <Menu.Trigger className="btn btn-quiet" aria-label={`Actions for campaign ${c.campaignId}`}>
+                              <MoreHorizontal size={16} />
+                            </Menu.Trigger>
+                            <Menu.Portal>
+                              <Menu.Content className="menu" align="end" sideOffset={4}>
+                                {voting ? (
+                                  <>
+                                    <Menu.Item className="menu-item" disabled={Boolean(busy)} onSelect={() => collectVotes(c)}>
+                                      Collect votes
+                                    </Menu.Item>
+                                    <Menu.Item className="menu-item" disabled={Boolean(busy)} onSelect={() => setFreezing(c)}>
+                                      Freeze close
+                                    </Menu.Item>
+                                  </>
+                                ) : (
+                                  <Menu.Item className="menu-item" disabled={Boolean(busy)} onSelect={() => setClosing(c)}>
+                                    Close campaign…
+                                  </Menu.Item>
+                                )}
+                              </Menu.Content>
+                            </Menu.Portal>
+                          </Menu.Root>
+                        )}
                       </td>
                     </tr>
                   );
@@ -104,9 +192,26 @@ export function CampaignsPage() {
           </label>
           <label className="field">
             <span>Target (SOL)</span>
-            <input required type="number" min="0.1" step="0.5" value={target} onChange={(e) => setTarget(e.target.value)} />
+            <input required type="number" min="0.1" step="0.1" value={target} onChange={(e) => setTarget(e.target.value)} />
           </label>
         </div>
+      </FormDialog>
+
+      <CloseCampaignDialog campaign={closing} onClose={() => setClosing(null)} />
+
+      <FormDialog
+        title={freezing ? `Freeze the close of campaign ${freezing.campaignId}` : 'Freeze close'}
+        description="The BPK auditor stops this close request. Validators can ask again once the issue is settled."
+        submitLabel="Freeze close"
+        open={Boolean(freezing)}
+        onOpenChange={(o) => !o && setFreezing(null)}
+        onSubmit={freeze}
+        busy={Boolean(busy)}
+      >
+        <label className="field">
+          <span>Evidence</span>
+          <input required value={evidence} onChange={(e) => setEvidence(e.target.value)} placeholder="Unsettled vendor invoice" />
+        </label>
       </FormDialog>
     </>
   );

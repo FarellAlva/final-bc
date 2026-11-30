@@ -536,6 +536,29 @@ export function startValidatorContainer(opts: {
       }
     }
 
+    // Campaign close vote, signed with this container's own validator key.
+    if (req.method === 'POST' && url.pathname === '/solana/approve-close') {
+      if (faultMode === 'byzantine') {
+        return sendJson(res, 403, { ok: false, error: 'BYZANTINE_NODE_REFUSED_HONEST_VOTE' });
+      }
+      const body = await readBody(req);
+      try {
+        const metric = await getSolana().approveCampaignClose(
+          keypair,
+          Number(body.campaignId),
+          Number(body.destinationCampaignId)
+        );
+        emitBus('SOLANA_VOTE_SIGNED', {
+          campaignId: body.campaignId,
+          signature: metric.signature,
+          latencyMs: metric.latencyMs
+        });
+        return sendJson(res, 200, { ok: true, metric });
+      } catch (err: any) {
+        return sendJson(res, 400, { ok: false, error: err?.message ?? 'SOLANA_APPROVE_CLOSE_FAILED' });
+      }
+    }
+
     return sendJson(res, 404, { error: 'NOT_FOUND' });
   });
 

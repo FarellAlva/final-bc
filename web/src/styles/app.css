@@ -800,3 +800,66 @@ textarea {
     transition: none !important;
   }
 }
+
+/* "Show closed campaigns" toggle in a panel header */
+.aside .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.aside .check input {
+  accent-color: var(--accent);
+  margin: 0;
+}
+
+/* Wallet picker */
+.wallet-menu {
+  min-width: 260px;
+}
+.wallet-menu .menu-label {
+  display: grid;
+  gap: 2px;
+  font-size: 12.5px;
+}
+.wallet-menu .menu-label strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.wallet-option {
+  color: inherit;
+  text-decoration: none;
+}
+.wallet-option .faint {
+  margin-left: auto;
+  font-size: 12px;
+}
+.wallet-icon {
+  flex: none;
+  border-radius: 4px;
+}
+
+/* Sepolia panels */
+.sepolia-grid {
+  padding: 0;
+}
+.sepolia-grid > .stack {
+  padding: 14px 16px;
+}
+.anchor-body {
+  display: grid;
+  gap: 10px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+}

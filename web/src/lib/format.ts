@@ -1,3 +1,5 @@
+import { formatEth } from './sepolia';
+
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
 export interface ClusterEvent {
@@ -119,6 +121,16 @@ export function eventSentence(ev: ClusterEvent): string {
       const campaign = num(ev.campaignId);
       return `Campaign ${campaign ?? '?'} created on-chain`;
     }
+    case 'CAMPAIGN_CLOSE_REQUESTED':
+      return `${nodeName(String(ev.nodeId ?? '')) || 'A validator'} asked to close campaign ${num(ev.campaignId) ?? '?'}`;
+    case 'CAMPAIGN_CLOSE_FROZEN':
+      return `BPK froze the close of campaign ${num(ev.campaignId) ?? '?'}`;
+    case 'CAMPAIGN_CLOSED':
+      return `Campaign ${num(ev.campaignId) ?? '?'} closed; ${formatSol(num(ev.amountLamports))} moved to campaign ${num(ev.destinationCampaignId) ?? '?'}`;
+    case 'SEPOLIA_DONATION_RECEIVED':
+      return `${formatEth(String(ev.amountWei ?? '0'))} donated on Sepolia to campaign ${num(ev.campaignId) ?? '?'}`;
+    case 'SEPOLIA_LEDGER_ANCHORED':
+      return `Ledger block ${num(ev.height) ?? '?'} anchored on Sepolia`;
     case 'SOLANA_CONSORTIUM_INITIALIZED':
       return 'Consortium registered on Solana';
     case 'SOLANA_VOTE_SIGNED': {
@@ -152,7 +164,10 @@ const CONTRACT_ERRORS: Record<number, string> = {
   6013: 'the amount is invalid',
   6014: "the photo hash doesn't match the recorded proof",
   6015: 'this role already attested',
-  6016: 'a required hash is missing'
+  6016: 'a required hash is missing',
+  6017: 'this campaign is closed',
+  6018: 'the receiving campaign must be a different, active campaign',
+  6019: 'this campaign already has a close request in progress or is closed'
 };
 
 /** Turns gateway and Solana errors into one readable line, without raw program logs. */

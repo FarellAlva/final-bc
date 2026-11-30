@@ -3,7 +3,9 @@ import { useCluster } from '../components/ClusterProvider';
 import { PageHeader, Panel } from '../components/Layout';
 import { useActions } from '../components/Toasts';
 import { explorerTxUrl, formatSol, shortHash } from '../lib/format';
+import { activeCampaigns } from '../lib/campaigns';
 import { donateWithPhantom } from '../lib/phantom';
+import { SepoliaDonationsPanel } from '../components/SepoliaPanels';
 
 export function DonationsPage() {
   const { snapshot, callApi, refresh, wallet } = useCluster();
@@ -13,7 +15,8 @@ export function DonationsPage() {
   const [amount, setAmount] = useState('1.5');
   const [alias, setAlias] = useState('Donatur Publik #01');
   const donateTxs: any[] = (snapshot?.metrics ?? []).filter((m: any) => m.opcode === 'Donate').slice(0, 8);
-  const selected = campaignId || String(campaigns[0]?.campaignId ?? '');
+  const open = activeCampaigns(campaigns);
+  const selected = campaignId || String(open[0]?.campaignId ?? '');
 
   const record = (e: FormEvent) => {
     e.preventDefault();
@@ -28,7 +31,7 @@ export function DonationsPage() {
     runAction(
       'Sign donation in wallet',
       async () => {
-        if (!snapshot?.onChain?.consortium || !wallet) throw new Error('Connect a wallet and wait for the contract to load');
+        if (!snapshot?.onChain?.consortium || wallet?.kind !== 'solana') throw new Error('Connect Phantom and wait for the contract to load');
         const sig = await donateWithPhantom({
           rpcUrl: snapshot.rpcUrl.includes('devnet.solana.com')
             ? snapshot.rpcUrl
@@ -37,7 +40,8 @@ export function DonationsPage() {
                 : `${window.location.origin}/rpc`),
           programId: snapshot.programId,
           consortiumPda: snapshot.onChain.consortium.pda,
-          wallet,
+          wallet: wallet.address,
+          provider: wallet.provider,
           campaignId: Number(selected),
           amountSol: Number(amount),
           alias
@@ -60,9 +64,9 @@ export function DonationsPage() {
           <form className="panel-body form" onSubmit={record}>
             <label className="field">
               <span>Campaign</span>
-              <select value={selected} onChange={(e) => setCampaignId(e.target.value)} disabled={campaigns.length === 0}>
-                {campaigns.length === 0 && <option value="">No campaigns yet</option>}
-                {campaigns.map((c) => (
+              <select value={selected} onChange={(e) => setCampaignId(e.target.value)} disabled={open.length === 0}>
+                {open.length === 0 && <option value="">No open campaigns</option>}
+                {open.map((c) => (
                   <option key={c.pda} value={c.campaignId}>
                     {c.campaignId}. {c.title} ({formatSol(c.escrowBalanceLamports)} held)
                   </option>
@@ -72,7 +76,7 @@ export function DonationsPage() {
             <div className="form-row">
               <label className="field">
                 <span>Amount (SOL)</span>
-                <input required type="number" min="0.01" step="0.1" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <input required type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
               </label>
               <label className="field">
                 <span>Donor name</span>
@@ -84,13 +88,15 @@ export function DonationsPage() {
               <button type="submit" className="btn btn-primary" disabled={Boolean(busy) || !selected}>
                 {busy === 'Record donation' ? 'Recording…' : 'Record donation'}
               </button>
-              {wallet && (
+              {wallet?.kind === 'solana' && (
                 <button type="button" className="btn" disabled={Boolean(busy) || !selected} onClick={signWithWallet}>
-                  Sign with wallet instead
+                  Sign with Phantom instead
                 </button>
               )}
             </div>
-            {!wallet && <p className="faint" style={{ margin: 0 }}>Connect a Phantom or Solflare wallet in the top bar to sign the donation yourself.</p>}
+            {wallet?.kind !== 'solana' && (
+              <p className="faint" style={{ margin: 0 }}>Connect Phantom in the top bar to sign a SOL donation yourself.</p>
+            )}
           </form>
         </Panel>
 
@@ -137,6 +143,8 @@ export function DonationsPage() {
           </Panel>
         </div>
       </div>
+
+      <SepoliaDonationsPanel />
     </>
   );
 }

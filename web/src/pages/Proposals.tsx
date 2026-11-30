@@ -6,6 +6,7 @@ import { PhotoCheck } from '../components/PhotoCheck';
 import { StatusDot } from '../components/StatusDot';
 import { useActions } from '../components/Toasts';
 import { formatSol, proposalStatus, shortHash } from '../lib/format';
+import { activeCampaigns } from '../lib/campaigns';
 import { proposalActions, type AttestRole } from '../lib/proposals';
 import { navigate, useRoute } from '../lib/router';
 
@@ -26,7 +27,8 @@ export function ProposalsPage() {
   const [amount, setAmount] = useState('0.75');
   const [description, setDescription] = useState('Pengadaan 400 Paket Pangan, Air Bersih & Obat Posko');
   const [photoHash, setPhotoHash] = useState('');
-  const selectedCampaign = campaignId || String(campaigns[0]?.campaignId ?? '');
+  const openCampaigns = activeCampaigns(campaigns);
+  const selectedCampaign = campaignId || String(openCampaigns[0]?.campaignId ?? '');
 
   // Opened from the Overview "New proposal" button via #/proposals?new
   useEffect(() => {
@@ -60,7 +62,7 @@ export function ProposalsPage() {
           </>
         }
         actions={
-          <button type="button" className="btn btn-primary" onClick={() => setOpen(true)} disabled={campaigns.length === 0}>
+          <button type="button" className="btn btn-primary" onClick={() => setOpen(true)} disabled={openCampaigns.length === 0}>
             New proposal
           </button>
         }
@@ -194,7 +196,7 @@ export function ProposalsPage() {
         <label className="field">
           <span>Campaign</span>
           <select value={selectedCampaign} onChange={(e) => setCampaignId(e.target.value)}>
-            {campaigns.map((c) => (
+            {openCampaigns.map((c) => (
               <option key={c.pda} value={c.campaignId}>
                 {c.campaignId}. {c.title} ({formatSol(c.escrowBalanceLamports)} available)
               </option>
@@ -204,7 +206,7 @@ export function ProposalsPage() {
         <div className="form-row">
           <label className="field">
             <span>Amount (SOL)</span>
-            <input required type="number" min="0.01" step="0.05" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <input required type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </label>
           <label className="field">
             <span>What it pays for</span>

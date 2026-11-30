@@ -53,9 +53,13 @@ services:
       SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
       PUBLIC_SOLANA_RPC_URL: ${PUBLIC_SOLANA_RPC_URL:-https://chainrelief.ikeda.cloud/rpc}
       NODE_OPTIONS: --max-old-space-size=128
+      # Sepolia (read-only). Fill contracts-evm/deployment.sepolia.json after deploying from Remix.
+      SEPOLIA_RPC_URL: ${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}
+      SEPOLIA_DEPLOYMENT: /config/deployment.sepolia.json
     volumes:
       - ./keys:/keys:ro
       - vol-ledgers:/data
+      - ./contracts-evm/deployment.sepolia.json:/config/deployment.sepolia.json:ro
     ports:
       - "127.0.0.1:4000:4000"
     mem_limit: 160m

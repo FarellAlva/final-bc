@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useCluster } from '../components/ClusterProvider';
 import { PageHeader, Panel } from '../components/Layout';
 import { LedgerDialog } from '../components/LedgerDialog';
+import { SepoliaAnchorPanel } from '../components/SepoliaPanels';
 import { StatusDot, type DotTone } from '../components/StatusDot';
 import { codeToText, explorerTxUrl, nodeName, orgShortName, shortHash } from '../lib/format';
 
@@ -76,6 +77,8 @@ export function LedgerPage() {
           </div>
         )}
       </Panel>
+
+      <SepoliaAnchorPanel />
 
       <Panel title="Committed blocks" aside={blocks.length ? `${blocks.length} blocks, newest first` : undefined}>
         {blocks.length === 0 ? (
