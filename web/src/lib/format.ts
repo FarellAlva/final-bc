@@ -1,3 +1,5 @@
+import { formatEth } from './sepolia';
+
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
 export interface ClusterEvent {
@@ -125,6 +127,10 @@ export function eventSentence(ev: ClusterEvent): string {
       return `BPK froze the close of campaign ${num(ev.campaignId) ?? '?'}`;
     case 'CAMPAIGN_CLOSED':
       return `Campaign ${num(ev.campaignId) ?? '?'} closed; ${formatSol(num(ev.amountLamports))} moved to campaign ${num(ev.destinationCampaignId) ?? '?'}`;
+    case 'SEPOLIA_DONATION_RECEIVED':
+      return `${formatEth(String(ev.amountWei ?? '0'))} donated on Sepolia to campaign ${num(ev.campaignId) ?? '?'}`;
+    case 'SEPOLIA_LEDGER_ANCHORED':
+      return `Ledger block ${num(ev.height) ?? '?'} anchored on Sepolia`;
     case 'SOLANA_CONSORTIUM_INITIALIZED':
       return 'Consortium registered on Solana';
     case 'SOLANA_VOTE_SIGNED': {

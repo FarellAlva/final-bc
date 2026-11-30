@@ -225,8 +225,12 @@ services:
       KEYS_DIR: /keys
       SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
       WATCHDOG_URL: http://watchdog-univ:4107
+      # Sepolia (read-only). Fill contracts-evm/deployment.sepolia.json after deploying from Remix.
+      SEPOLIA_RPC_URL: ${SEPOLIA_RPC_URL:-https://ethereum-sepolia-rpc.publicnode.com}
+      SEPOLIA_DEPLOYMENT: /config/deployment.sepolia.json
     volumes:
       - ./keys:/keys:ro
+      - ./contracts-evm/deployment.sepolia.json:/config/deployment.sepolia.json:ro
     ports:
       - "4000:4000"
     # Gateway: healthy once its HTTP API answers (on-chain bootstrap continues in the background).

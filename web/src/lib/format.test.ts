@@ -95,6 +95,12 @@ describe('eventSentence', () => {
       'BPK froze the close of campaign 3'
     );
   });
+  it('describes Sepolia donations and anchors', () => {
+    expect(eventSentence({ id: '8', kind: 'SEPOLIA_DONATION_RECEIVED', ts: '', amountWei: '50000000000000000', campaignId: 2 })).toBe(
+      '0.0500 ETH donated on Sepolia to campaign 2'
+    );
+    expect(eventSentence({ id: '9', kind: 'SEPOLIA_LEDGER_ANCHORED', ts: '', height: 41 })).toBe('Ledger block 41 anchored on Sepolia');
+  });
   it('turns unknown kinds into readable text', () => {
     expect(eventSentence({ id: '3', kind: 'SOME_NEW_THING', ts: '' })).toBe('Some new thing');
   });

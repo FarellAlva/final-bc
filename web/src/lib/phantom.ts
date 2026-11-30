@@ -10,11 +10,12 @@ export async function donateWithPhantom(args: {
   programId: string;
   consortiumPda: string;
   wallet: string;
+  provider?: any;
   campaignId: number;
   amountSol: number;
   alias: string;
 }): Promise<string> {
-  const provider = (window as any).solana || (window as any).phantom?.solana;
+  const provider = args.provider ?? ((window as any).solana || (window as any).phantom?.solana);
   if (!provider) throw new Error('No Solana wallet found');
 
   const conn = new Connection(args.rpcUrl, 'confirmed');

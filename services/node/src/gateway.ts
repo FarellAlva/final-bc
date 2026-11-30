@@ -8,6 +8,8 @@ import http from 'node:http';
 import { Keypair, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js';
 import { WebSocketServer, WebSocket } from 'ws';
 import { pickCloseVoters } from './closeVoters.js';
+import { createSerialQueue } from './serialQueue.js';
+import { startSepoliaReader } from './sepoliaReader.js';
 import { PeerConfig } from './pbft.js';
 import {
   ChainReliefSolanaBridge,
@@ -91,6 +93,9 @@ export function startGatewayContainer(opts: {
   const validatorKeypairs = opts.peers.map((p) => loadKeypair(opts.keysDir, p.id));
 
   let clusterNodes: any[] = [];
+  // PBFT rounds build on the current tip, so two at once would conflict; the Sepolia reader now
+  // starts rounds in the background, so every round goes through this queue.
+  const pbftQueue = createSerialQueue();
   let nodeLedgers: Record<string, any> = {};
   let watchdogState: any = null;
   let onChainState: any = null;
@@ -214,6 +219,14 @@ export function startGatewayContainer(opts: {
     pbftLatencyMs: number;
     viewChangesTriggered: number;
   }> {
+    return pbftQueue(() => runPbftRound(txType, payload));
+  }
+
+  async function runPbftRound(txType: string, payload: Record<string, unknown>): Promise<{
+    committedBlock: any;
+    pbftLatencyMs: number;
+    viewChangesTriggered: number;
+  }> {
     const t0 = performance.now();
     await pollContainersFast();
 
@@ -323,6 +336,30 @@ export function startGatewayContainer(opts: {
     await pollSolanaState();
   }
 
+  // Sepolia (read-only): Donated / Anchored events become PBFT ledger records.
+  const sepolia = startSepoliaReader({
+    rpcUrl: process.env.SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com',
+    deploymentPath: process.env.SEPOLIA_DEPLOYMENT || '/config/deployment.sepolia.json',
+    getLedgerBlocks: () => watchdogState?.replicaBlocks ?? [],
+    getAllRecordedBlocks: () => [
+      ...(watchdogState?.replicaBlocks ?? []),
+      ...Object.values(nodeLedgers).flatMap((l: any) => l?.blocks ?? [])
+    ],
+    getCampaigns: () => onChainState?.campaigns ?? null,
+    record: async (txType, payload) => {
+      await executePbftRound(txType, payload);
+      pushEvent({
+        kind: txType,
+        campaignId: payload.campaignId,
+        amountWei: payload.amountWei,
+        height: payload.height,
+        matchesQuorum: payload.matchesQuorum,
+        campaignStatus: payload.campaignStatus,
+        txHash: payload.txHash
+      });
+    }
+  });
+
   // Auto-bootstrap once containers & Solana RPC are ready
   const bootTimer = setInterval(async () => {
     try {
@@ -377,10 +414,17 @@ export function startGatewayContainer(opts: {
         onChain: onChainState,
         metrics: solana.metrics.slice(0, 40),
         events: eventStreamLog.slice(0, 60),
-        securityReports
+        securityReports,
+        sepolia: sepolia.status()
       });
     }
 
+    // The block the dashboard asks MetaMask to anchor: the tip all honest validators agree on.
+    if (req.method === 'GET' && url.pathname === '/api/sepolia/anchor-target') {
+      const audit = watchdogState?.audit;
+      if (!audit?.quorumTipHash) return sendJson(res, 503, { ok: false, error: 'The watchdog has not agreed on a ledger tip yet' });
+      return sendJson(res, 200, { ok: true, height: audit.quorumHeight, blockHash: audit.quorumTipHash });
+    }
 
     if (req.method === 'POST' && url.pathname === '/api/cluster/switch-rpc') {
       const body = await readBody(req);

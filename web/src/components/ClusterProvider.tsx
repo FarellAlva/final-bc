@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { useRealtimeCluster, type BeamPacket } from '../hooks/useRealtimeCluster';
 import type { ClusterEvent } from '../lib/format';
+import type { ConnectedWallet } from '../lib/wallets';
 import type { NodeView } from '../lib/status';
 
 export interface Snapshot {
@@ -15,6 +16,7 @@ export interface Snapshot {
   metrics?: any[];
   events?: ClusterEvent[];
   securityReports?: any[];
+  sepolia?: any;
 }
 
 interface ClusterContextValue {
@@ -25,15 +27,15 @@ interface ClusterContextValue {
   refresh: () => Promise<void>;
   pollMs: number;
   setPollMs: (ms: number) => void;
-  wallet: string | null;
-  setWallet: (pubkey: string | null) => void;
+  wallet: ConnectedWallet | null;
+  setWallet: (wallet: ConnectedWallet | null) => void;
 }
 
 const ClusterContext = createContext<ClusterContextValue | null>(null);
 
 export function ClusterProvider({ children }: { children: ReactNode }) {
   const [pollMs, setPollMs] = useState(500);
-  const [wallet, setWallet] = useState<string | null>(null);
+  const [wallet, setWallet] = useState<ConnectedWallet | null>(null);
   const { snapshot, wsConnected, beams, callApi, refresh } = useRealtimeCluster(pollMs);
 
   return (

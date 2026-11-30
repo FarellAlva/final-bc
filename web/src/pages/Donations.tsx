@@ -5,6 +5,7 @@ import { useActions } from '../components/Toasts';
 import { explorerTxUrl, formatSol, shortHash } from '../lib/format';
 import { activeCampaigns } from '../lib/campaigns';
 import { donateWithPhantom } from '../lib/phantom';
+import { SepoliaDonationsPanel } from '../components/SepoliaPanels';
 
 export function DonationsPage() {
   const { snapshot, callApi, refresh, wallet } = useCluster();
@@ -30,12 +31,13 @@ export function DonationsPage() {
     runAction(
       'Sign donation in wallet',
       async () => {
-        if (!snapshot?.onChain?.consortium || !wallet) throw new Error('Connect a wallet and wait for the contract to load');
+        if (!snapshot?.onChain?.consortium || wallet?.kind !== 'solana') throw new Error('Connect Phantom and wait for the contract to load');
         const sig = await donateWithPhantom({
           rpcUrl: snapshot.rpcUrl,
           programId: snapshot.programId,
           consortiumPda: snapshot.onChain.consortium.pda,
-          wallet,
+          wallet: wallet.address,
+          provider: wallet.provider,
           campaignId: Number(selected),
           amountSol: Number(amount),
           alias
@@ -82,13 +84,15 @@ export function DonationsPage() {
               <button type="submit" className="btn btn-primary" disabled={Boolean(busy) || !selected}>
                 {busy === 'Record donation' ? 'Recording…' : 'Record donation'}
               </button>
-              {wallet && (
+              {wallet?.kind === 'solana' && (
                 <button type="button" className="btn" disabled={Boolean(busy) || !selected} onClick={signWithWallet}>
-                  Sign with wallet instead
+                  Sign with Phantom instead
                 </button>
               )}
             </div>
-            {!wallet && <p className="faint" style={{ margin: 0 }}>Connect a Phantom or Solflare wallet in the top bar to sign the donation yourself.</p>}
+            {wallet?.kind !== 'solana' && (
+              <p className="faint" style={{ margin: 0 }}>Connect Phantom in the top bar to sign a SOL donation yourself.</p>
+            )}
           </form>
         </Panel>
 
@@ -135,6 +139,8 @@ export function DonationsPage() {
           </Panel>
         </div>
       </div>
+
+      <SepoliaDonationsPanel />
     </>
   );
 }
