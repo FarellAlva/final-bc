@@ -5,3 +5,6 @@ target/
 keys/*.secret.json
 volumes/
 *.log
+
+# local brainstorm/plan scratch
+.superpowers/

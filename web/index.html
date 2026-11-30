@@ -1,11 +1,18 @@
 <!doctype html>
-<html lang="id">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- MANDATORY per modern-web-guidance (dark-mode): prevent FOUC on canvas & native controls -->
     <meta name="color-scheme" content="light dark" />
-    <title>ChainRelief | Real-Time Multi-Container PBFT &amp; Solana Observatory</title>
+    <meta name="description" content="ChainRelief consortium dashboard: validators, donations, proposals and audits for disaster-relief funds." />
+    <title>ChainRelief</title>
+    <script>
+      try {
+        var t = localStorage.getItem('chainrelief-theme');
+        if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+        else if (t === 'system') document.documentElement.removeAttribute('data-theme');
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
