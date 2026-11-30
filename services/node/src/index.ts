@@ -1,5 +1,6 @@
 // Unified Container Entrypoint for `chainrelief-node:latest` Docker Image
-// Spawns Validator containers, Watchdog container, or Realtime Gateway based on NODE_ROLE env!
+// Supports single-container consolidated mode (`NODE_ROLE=all`) for ultra-low RAM,
+// as well as isolated validator / watchdog / gateway container roles.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,7 +28,7 @@ const VALIDATOR_SPECS: Array<{ index: number; id: string; orgName: string; secto
   { index: 6, id: 'val-6-ngo', orgName: '7. Konsorsium NGO/PMI', sector: 4, defaultHost: 'val-6-ngo', defaultPort: 4106 }
 ];
 
-const useLocalhost = process.env.LOCAL_PEERS === '1';
+const useLocalhost = process.env.LOCAL_PEERS === '1' || role === 'all';
 
 const peers: PeerConfig[] = VALIDATOR_SPECS.map((s) => ({
   index: s.index,
@@ -38,7 +39,37 @@ const peers: PeerConfig[] = VALIDATOR_SPECS.map((s) => ({
   pubkey: manifest[s.id].pubkey
 }));
 
-if (role === 'gateway') {
+if (role === 'all') {
+  const localGatewayEventUrl = `http://127.0.0.1:${port}/internal/event`;
+  for (const spec of VALIDATOR_SPECS) {
+    startValidatorContainer({
+      port: spec.defaultPort,
+      nodeIndex: spec.index,
+      nodeId: spec.id,
+      orgName: spec.orgName,
+      sector: spec.sector,
+      dataDir,
+      keysDir,
+      solanaRpcUrl,
+      gatewayEventUrl: localGatewayEventUrl,
+      peers
+    });
+  }
+  startWatchdogContainer({
+    port: 4107,
+    nodeId: process.env.NODE_ID || 'watchdog-univ',
+    dataDir,
+    gatewayEventUrl: localGatewayEventUrl,
+    peers
+  });
+  startGatewayContainer({
+    port,
+    keysDir,
+    solanaRpcUrl,
+    peers,
+    watchdogUrl: 'http://127.0.0.1:4107'
+  });
+} else if (role === 'gateway') {
   startGatewayContainer({
     port,
     keysDir,

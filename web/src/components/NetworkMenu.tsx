@@ -13,6 +13,7 @@ export function NetworkMenu() {
   const { snapshot, callApi } = useCluster();
   const { runAction, busy } = useActions();
   const rpcUrl = snapshot?.rpcUrl ?? '';
+  const displayRpcUrl = snapshot?.publicRpcUrl || rpcUrl;
   const current = NETWORKS.find((n) => rpcUrl === n.rpcUrl) ?? (rpcUrl.includes('devnet') ? NETWORKS[1] : NETWORKS[0]);
   const devnet = snapshot?.onChain?.devnetStatus;
 
@@ -44,7 +45,7 @@ export function NetworkMenu() {
           <div className="menu-sep" />
           <div className="menu-info">
             <span>
-              RPC <span className="mono">{rpcUrl || 'not connected'}</span>
+              RPC <span className="mono">{displayRpcUrl || 'not connected'}</span>
             </span>
             <span>Slot {snapshot?.onChain?.currentSlot?.toLocaleString() ?? 'unknown'}</span>
             <span>

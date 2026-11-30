@@ -1,26 +1,10 @@
-x-node-common: &node-common
-  image: chainrelief-node:latest
-  build:
-    context: ./services/node
-    dockerfile: Dockerfile
-  volumes:
-    - ./keys:/keys:ro
-  restart: unless-stopped
-  # Validators & watchdog: healthy once /status answers 200 on their own PORT.
-  # (A validator put in simulated "offline" mode answers 503 and shows unhealthy, by design.)
-  healthcheck:
-    test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:$${PORT}/status || exit 1"]
-    interval: 5s
-    timeout: 3s
-    retries: 5
-    start_period: 20s
-
 services:
   solana-svm:
     image: chainrelief-solana:latest
     container_name: cr-solana-svm
     volumes:
       - ./:/workspace
+      - vol-solana-ledger:/solana-ledger
     ports:
       - "127.0.0.1:8899:8899"
       - "127.0.0.1:8900:8900"
@@ -31,215 +15,60 @@ services:
       - >
         export PATH=/opt/solana/solana-release/bin:$$PATH &&
         solana-test-validator
-        --reset
-        --ledger /tmp/chainrelief-svm-ledger
+        --ledger /solana-ledger
         --rpc-port 8899
+        --limit-ledger-size 10000
+        --rpc-pubsub-worker-threads 1
+        --rpc-pubsub-notification-threads 1
         --bpf-program /workspace/keys/program-chainrelief.secret.json /workspace/target/deploy/chainrelief.so
         --quiet
+    mem_limit: 768m
+    cpus: "0.35"
+    init: true
     restart: unless-stopped
-    # Healthy once the local RPC reports getHealth = "ok" (validator caught up and serving).
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "2" }
     healthcheck:
       test: ["CMD-SHELL", "curl -sf -m 3 -H 'Content-Type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"getHealth\"}' http://127.0.0.1:8899 | grep -q '\"ok\"'"]
-      interval: 5s
+      interval: 10s
       timeout: 5s
       retries: 10
-      start_period: 30s
+      start_period: 25s
 
-  val-0-bnpb:
-    <<: *node-common
-    container_name: cr-val-0-bnpb
+  cluster:
+    build:
+      context: ./services/node
+      dockerfile: Dockerfile
+    image: chainrelief-node:latest
+    container_name: cr-cluster
     environment:
-      NODE_ROLE: validator
-      NODE_INDEX: "0"
-      PORT: "4100"
-      KEYS_DIR: /keys
-      DATA_DIR: /data
-      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
-      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
-    volumes:
-      - ./keys:/keys:ro
-      - vol-ledger-0:/data
-    ports:
-      - "4100:4100"
-    depends_on:
-      solana-svm:
-        condition: service_healthy
-
-  val-1-kemensos:
-    <<: *node-common
-    container_name: cr-val-1-kemensos
-    environment:
-      NODE_ROLE: validator
-      NODE_INDEX: "1"
-      PORT: "4101"
-      KEYS_DIR: /keys
-      DATA_DIR: /data
-      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
-      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
-    volumes:
-      - ./keys:/keys:ro
-      - vol-ledger-1:/data
-    ports:
-      - "4101:4101"
-    depends_on:
-      solana-svm:
-        condition: service_healthy
-
-  val-2-baznas:
-    <<: *node-common
-    container_name: cr-val-2-baznas
-    environment:
-      NODE_ROLE: validator
-      NODE_INDEX: "2"
-      PORT: "4102"
-      KEYS_DIR: /keys
-      DATA_DIR: /data
-      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
-      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
-    volumes:
-      - ./keys:/keys:ro
-      - vol-ledger-2:/data
-    ports:
-      - "4102:4102"
-    depends_on:
-      solana-svm:
-        condition: service_healthy
-
-  val-3-bpk:
-    <<: *node-common
-    container_name: cr-val-3-bpk
-    environment:
-      NODE_ROLE: validator
-      NODE_INDEX: "3"
-      PORT: "4103"
-      KEYS_DIR: /keys
-      DATA_DIR: /data
-      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
-      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
-    volumes:
-      - ./keys:/keys:ro
-      - vol-ledger-3:/data
-    ports:
-      - "4103:4103"
-    depends_on:
-      solana-svm:
-        condition: service_healthy
-
-  val-4-ojk:
-    <<: *node-common
-    container_name: cr-val-4-ojk
-    environment:
-      NODE_ROLE: validator
-      NODE_INDEX: "4"
-      PORT: "4104"
-      KEYS_DIR: /keys
-      DATA_DIR: /data
-      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
-      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
-    volumes:
-      - ./keys:/keys:ro
-      - vol-ledger-4:/data
-    ports:
-      - "4104:4104"
-    depends_on:
-      solana-svm:
-        condition: service_healthy
-
-  val-5-bank:
-    <<: *node-common
-    container_name: cr-val-5-bank
-    environment:
-      NODE_ROLE: validator
-      NODE_INDEX: "5"
-      PORT: "4105"
-      KEYS_DIR: /keys
-      DATA_DIR: /data
-      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
-      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
-    volumes:
-      - ./keys:/keys:ro
-      - vol-ledger-5:/data
-    ports:
-      - "4105:4105"
-    depends_on:
-      solana-svm:
-        condition: service_healthy
-
-  val-6-ngo:
-    <<: *node-common
-    container_name: cr-val-6-ngo
-    environment:
-      NODE_ROLE: validator
-      NODE_INDEX: "6"
-      PORT: "4106"
-      KEYS_DIR: /keys
-      DATA_DIR: /data
-      SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
-      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
-    volumes:
-      - ./keys:/keys:ro
-      - vol-ledger-6:/data
-    ports:
-      - "4106:4106"
-    depends_on:
-      solana-svm:
-        condition: service_healthy
-
-  watchdog-univ:
-    <<: *node-common
-    container_name: cr-watchdog-univ
-    environment:
-      NODE_ROLE: watchdog
-      NODE_ID: watchdog-univ
-      PORT: "4107"
-      KEYS_DIR: /keys
-      DATA_DIR: /data
-      GATEWAY_EVENT_URL: http://realtime-gateway:4000/internal/event
-    volumes:
-      - ./keys:/keys:ro
-      - vol-ledger-watchdog:/data
-    ports:
-      - "4107:4107"
-    depends_on:
-      val-0-bnpb:
-        condition: service_healthy
-      val-1-kemensos:
-        condition: service_healthy
-      val-2-baznas:
-        condition: service_healthy
-      val-3-bpk:
-        condition: service_healthy
-      val-4-ojk:
-        condition: service_healthy
-      val-5-bank:
-        condition: service_healthy
-      val-6-ngo:
-        condition: service_healthy
-
-  realtime-gateway:
-    <<: *node-common
-    container_name: cr-realtime-gateway
-    environment:
-      NODE_ROLE: gateway
+      NODE_ROLE: all
       PORT: "4000"
       KEYS_DIR: /keys
+      DATA_DIR: /data
       SOLANA_RPC_URL: ${SOLANA_RPC_URL:-http://solana-svm:8899}
-      WATCHDOG_URL: http://watchdog-univ:4107
+      PUBLIC_SOLANA_RPC_URL: ${PUBLIC_SOLANA_RPC_URL:-http://localhost:8899}
+      NODE_OPTIONS: --max-old-space-size=128
     volumes:
       - ./keys:/keys:ro
+      - vol-ledgers:/data
     ports:
       - "4000:4000"
-    # Gateway: healthy once its HTTP API answers (on-chain bootstrap continues in the background).
+    mem_limit: 160m
+    init: true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "2" }
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4000/api/snapshot || exit 1"]
-      interval: 5s
+      interval: 10s
       timeout: 3s
-      retries: 5
+      retries: 6
       start_period: 20s
     depends_on:
       solana-svm:
-        condition: service_healthy
-      watchdog-univ:
         condition: service_healthy
 
   web-ui:
@@ -249,24 +78,22 @@ services:
     image: chainrelief-web:latest
     container_name: cr-web-ui
     ports:
-      - "3000:3000"
+      - "3000:80"
+    mem_limit: 24m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "2" }
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/ || exit 1"]
-      interval: 10s
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/ || exit 1"]
+      interval: 15s
       timeout: 3s
       retries: 3
-      start_period: 10s
+      start_period: 5s
     depends_on:
-      realtime-gateway:
+      cluster:
         condition: service_healthy
-    restart: unless-stopped
 
 volumes:
-  vol-ledger-0:
-  vol-ledger-1:
-  vol-ledger-2:
-  vol-ledger-3:
-  vol-ledger-4:
-  vol-ledger-5:
-  vol-ledger-6:
-  vol-ledger-watchdog:
+  vol-ledgers:
+  vol-solana-ledger:

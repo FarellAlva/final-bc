@@ -10,10 +10,12 @@ export interface BeamPacket {
 
 const DEFAULT_GATEWAY =
   typeof window !== 'undefined'
-    ? `${window.location.protocol}//${window.location.hostname}:4000`
+    ? window.location.port === '3000'
+      ? `${window.location.protocol}//${window.location.hostname}:4000`
+      : window.location.origin
     : 'http://localhost:4000';
 
-export function useRealtimeCluster(pollIntervalMs = 500) {
+export function useRealtimeCluster(pollIntervalMs = 2500) {
   const [gatewayUrl] = useState(DEFAULT_GATEWAY);
   const [wsConnected, setWsConnected] = useState(false);
   const [tickCount, setTickCount] = useState(0);

@@ -239,7 +239,9 @@ export interface TxExecutionMetric {
 export class ChainReliefSolanaBridge {
   public connection: Connection;
   public rpcUrl: string;
-  public readonly devnetProbeConnection: Connection;
+  private devnetProbeConnection: Connection | null = null;
+  private lastDevnetProbeAt = 0;
+  private cachedDevnetStatus = { reachable: false, slot: null as number | null, deployerDevnetBalance: 0, programDeployedOnDevnet: false };
   public readonly programId: PublicKey;
   public readonly deployer: Keypair;
   public readonly keysDir: string;
@@ -248,7 +250,6 @@ export class ChainReliefSolanaBridge {
   constructor(rpcUrl: string, keysDir: string) {
     this.rpcUrl = rpcUrl;
     this.connection = new Connection(rpcUrl, 'confirmed');
-    this.devnetProbeConnection = new Connection('https://api.devnet.solana.com', 'confirmed');
     this.keysDir = keysDir;
     this.deployer = loadKeypair(keysDir, 'deployer');
     this.programId = loadKeypair(keysDir, 'program-chainrelief').publicKey;
@@ -263,7 +264,7 @@ export class ChainReliefSolanaBridge {
     if (this.rpcUrl.includes('devnet.solana.com')) {
       return `https://explorer.solana.com/tx/${signature}?cluster=devnet`;
     }
-    const customUrl = encodeURIComponent('http://localhost:8899');
+    const customUrl = encodeURIComponent(process.env.PUBLIC_SOLANA_RPC_URL || 'http://localhost:8899');
     return `https://explorer.solana.com/tx/${signature}?cluster=custom&customUrl=${customUrl}`;
   }
 
@@ -610,27 +611,26 @@ export class ChainReliefSolanaBridge {
       this.connection.getBalance(this.deployer.publicKey).catch(() => 0)
     ]);
 
-    let devnetStatus = {
-      reachable: false,
-      slot: null as number | null,
-      deployerDevnetBalance: 0,
-      programDeployedOnDevnet: false
-    };
-    try {
-      const [dSlot, dBal, dProg] = await Promise.all([
-        this.devnetProbeConnection.getSlot(),
-        this.devnetProbeConnection.getBalance(this.deployer.publicKey),
-        this.devnetProbeConnection.getAccountInfo(this.programId)
-      ]);
-      devnetStatus = {
-        reachable: true,
-        slot: dSlot,
-        deployerDevnetBalance: dBal,
-        programDeployedOnDevnet: Boolean(dProg?.executable)
-      };
-    } catch {
-      // Devnet probe optional if offline
+    if (Date.now() - this.lastDevnetProbeAt > 60_000) {
+      this.lastDevnetProbeAt = Date.now();
+      try {
+        this.devnetProbeConnection ??= new Connection('https://api.devnet.solana.com', 'confirmed');
+        const [dSlot, dBal, dProg] = await Promise.all([
+          this.devnetProbeConnection.getSlot(),
+          this.devnetProbeConnection.getBalance(this.deployer.publicKey),
+          this.devnetProbeConnection.getAccountInfo(this.programId)
+        ]);
+        this.cachedDevnetStatus = {
+          reachable: true,
+          slot: dSlot,
+          deployerDevnetBalance: dBal,
+          programDeployedOnDevnet: Boolean(dProg?.executable)
+        };
+      } catch {
+        // Devnet probe optional if offline
+      }
     }
+    const devnetStatus = this.cachedDevnetStatus;
 
     if (!consInfo || consInfo.data.length < 416) {
       return {
