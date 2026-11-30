@@ -68,6 +68,9 @@ export interface ParsedProposal {
   approvalsBitmap: number;
   approvedValidatorIndices: number[];
   approvalCount: number;
+  freezeVotesBitmap: number;
+  freezeVotedValidatorIndices: number[];
+  freezeVoteCount: number;
   status: number;
   statusName: string;
   disputeReasonHash: string;
@@ -238,6 +241,11 @@ export function parseProposalAccount(pda: PublicKey, data: Buffer): ParsedPropos
   for (let i = 0; i < 7; i++) {
     if ((bitmap & (1 << i)) !== 0) approvedValidatorIndices.push(i);
   }
+  const freezeBitmap = data[5];
+  const freezeVotedValidatorIndices: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    if ((freezeBitmap & (1 << i)) !== 0) freezeVotedValidatorIndices.push(i);
+  }
   const status = data[4];
   return {
     pda: pda.toBase58(),
@@ -251,6 +259,9 @@ export function parseProposalAccount(pda: PublicKey, data: Buffer): ParsedPropos
     approvalsBitmap: bitmap,
     approvedValidatorIndices,
     approvalCount: data[3],
+    freezeVotesBitmap: freezeBitmap,
+    freezeVotedValidatorIndices,
+    freezeVoteCount: data[6],
     status,
     statusName: PROPOSAL_STATUS_NAMES[status] ?? 'UNKNOWN',
     disputeReasonHash: data.subarray(216, 248).toString('hex'),
@@ -319,10 +330,12 @@ export class ChainReliefSolanaBridge {
 
   public async ensureAccountFunded(pubkey: PublicKey, minSol = 0.2): Promise<void> {
     const bal = await this.connection.getBalance(pubkey);
-    if (bal >= minSol * LAMPORTS_PER_SOL) return;
+    const minLamports = Math.ceil(minSol * LAMPORTS_PER_SOL);
+    if (bal >= minLamports) return;
 
     if (!this.rpcUrl.includes('devnet.solana.com')) {
-      const sig = await this.connection.requestAirdrop(pubkey, 5 * LAMPORTS_PER_SOL);
+      const topUp = Math.max(5 * LAMPORTS_PER_SOL, minLamports - bal + Math.ceil(0.5 * LAMPORTS_PER_SOL));
+      const sig = await this.connection.requestAirdrop(pubkey, topUp);
       await this.connection.confirmTransaction(sig, 'confirmed');
       return;
     }
@@ -563,6 +576,10 @@ export class ChainReliefSolanaBridge {
     buf[0] = 7; // Opcode 7: FlagDispute
     sha256Bytes(reason).copy(buf, 1);
 
+    const signers = auditorSigner.publicKey.equals(this.deployer.publicKey)
+      ? [this.deployer]
+      : [this.deployer, auditorSigner];
+
     const ix = new TransactionInstruction({
       programId: this.programId,
       keys: [
@@ -572,7 +589,7 @@ export class ChainReliefSolanaBridge {
       ],
       data: buf
     });
-    return this.sendTracked('FlagDispute', ix, [this.deployer, auditorSigner]);
+    return this.sendTracked('FlagDispute', ix, signers);
   }
 
   public async submitOrAttestProof(

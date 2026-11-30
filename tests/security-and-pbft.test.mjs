@@ -119,23 +119,55 @@ async function runTests() {
   assert.equal(p2.ok, true, `BPBD 2/3 attestation failed: ${JSON.stringify(p2.data)}`);
   console.log('[PASS] 2-of-3 Multi-Party Field Proof verified & finalized on-chain!');
 
-  // Test 6: Real-time BPK Auditor Dispute Freeze before funds leave Escrow
+  // Test 6: Real-time 2-of-2 Auditor Dispute Freeze before funds leave Escrow
   const badProp = await api('/api/proposals', {
     campaignId: 1,
     amountSol: 0.25,
-    description: 'Pengadaan Mencurigakan untuk Uji Freeze BPK'
+    description: 'Pengadaan Mencurigakan untuk Uji Freeze 2/2 Auditor'
   });
   assert.equal(badProp.ok, true);
-  const freezeRes = await api(`/api/proposals/${badProp.data.proposalId}/dispute`, {
+
+  // Non-auditor MUST be rejected
+  const nonAuditorFreeze = await api(`/api/proposals/${badProp.data.proposalId}/dispute`, {
     campaignId: 1,
-    reason: 'Mark-up harga terdeteksi real-time oleh BPK'
+    auditorNodeId: 'val-0-bnpb',
+    reason: 'Unauthorized freeze attempt'
   });
-  assert.equal(freezeRes.ok, true);
+  assert.equal(nonAuditorFreeze.ok, false, 'Non-auditor must not be allowed to vote to freeze!');
+
+  // 1st auditor vote (Kemensos): 1/2 — proposal must NOT be frozen yet
+  const freeze1 = await api(`/api/proposals/${badProp.data.proposalId}/dispute`, {
+    campaignId: 1,
+    auditorNodeId: 'val-1-kemensos',
+    reason: 'Mark-up harga terdeteksi real-time oleh Kemensos'
+  });
+  assert.equal(freeze1.ok, true, `First auditor freeze vote failed: ${JSON.stringify(freeze1.data)}`);
+  assert.equal(freeze1.data.freezeVoteCount, 1, 'Expected 1/2 freeze votes after first auditor');
+  assert.equal(freeze1.data.frozen, false, 'Single auditor vote must not freeze proposal yet');
+
+  // Same auditor voting twice MUST be rejected
+  const dupFreeze = await api(`/api/proposals/${badProp.data.proposalId}/dispute`, {
+    campaignId: 1,
+    auditorNodeId: 'val-1-kemensos',
+    reason: 'Duplicate freeze vote'
+  });
+  assert.equal(dupFreeze.ok, false, 'Same auditor must not be able to cast both freeze votes!');
+
+  // 2nd auditor vote (BPK): 2/2 — proposal is now FROZEN on-chain
+  const freeze2 = await api(`/api/proposals/${badProp.data.proposalId}/dispute`, {
+    campaignId: 1,
+    auditorNodeId: 'val-3-bpk',
+    reason: 'Mark-up harga dikonfirmasi real-time oleh BPK'
+  });
+  assert.equal(freeze2.ok, true, `Second auditor freeze vote failed: ${JSON.stringify(freeze2.data)}`);
+  assert.equal(freeze2.data.freezeVoteCount, 2, 'Expected 2/2 freeze votes after second auditor');
+  assert.equal(freeze2.data.frozen, true, 'Proposal must be frozen once both auditors vote');
+
   const blockedConsensus = await api(`/api/proposals/${badProp.data.proposalId}/consensus`, {
     campaignId: 1
   });
   assert.equal(blockedConsensus.ok, false, 'Frozen proposal must not disburse funds!');
-  console.log('[PASS] Real-Time BPK Auditor Freeze blocked disbursement on-chain!');
+  console.log('[PASS] Real-Time 2-of-2 Auditor Freeze (Kemensos + BPK) blocked disbursement on-chain!');
 
   // Test 7: Container DB Tamper Detection by Watchdog + Quorum Repair
   await api('/api/nodes/val-2-baznas/tamper', {});

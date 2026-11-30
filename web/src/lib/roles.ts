@@ -89,16 +89,27 @@ export interface RoleProposalActionState {
   alreadyVoted: boolean;
   blockedReason: string | null;
   canFreeze: boolean;
+  alreadyVotedFreeze: boolean;
+  freezeVoteCount: number;
+  freezeVotedIndices: number[];
   attest: AttestRole[];
 }
 
 export function roleProposalActions(
-  proposal: { status: number; approvedValidatorIndices?: number[] },
+  proposal: {
+    status: number;
+    approvedValidatorIndices?: number[];
+    freezeVotedValidatorIndices?: number[];
+    freezeVoteCount?: number;
+  },
   attestedRoles: string[],
   role: RoleId,
   nodes: NodeView[]
 ): RoleProposalActionState {
   const base = proposalActions(proposal.status, attestedRoles);
+  const freezeVotedIndices = Array.isArray(proposal.freezeVotedValidatorIndices) ? proposal.freezeVotedValidatorIndices : [];
+  const freezeVoteCount =
+    typeof proposal.freezeVoteCount === 'number' ? proposal.freezeVoteCount : freezeVotedIndices.length;
   const spec = validatorRoleById(role);
   if (!spec) {
     return {
@@ -108,10 +119,14 @@ export function roleProposalActions(
       alreadyVoted: false,
       blockedReason: null,
       canFreeze: base.freeze,
+      alreadyVotedFreeze: false,
+      freezeVoteCount,
+      freezeVotedIndices,
       attest: base.attest
     };
   }
   const alreadyVoted = Array.isArray(proposal.approvedValidatorIndices) && proposal.approvedValidatorIndices.includes(spec.index);
+  const alreadyVotedFreeze = base.freeze && Boolean(spec.isAuditor) && freezeVotedIndices.includes(spec.index);
   const nodeBlocked = nodeBlockedReason(spec, nodes);
   const blocked = base.vote && !alreadyVoted ? nodeBlocked : null;
   return {
@@ -121,7 +136,10 @@ export function roleProposalActions(
     canSingleVote: base.vote && !alreadyVoted && !blocked,
     alreadyVoted: base.vote && alreadyVoted,
     blockedReason: blocked,
-    canFreeze: base.freeze && canFreeze(role) && !nodeBlocked,
+    canFreeze: base.freeze && canFreeze(role) && !alreadyVotedFreeze && !nodeBlocked,
+    alreadyVotedFreeze,
+    freezeVoteCount,
+    freezeVotedIndices,
     attest: base.attest
   };
 }

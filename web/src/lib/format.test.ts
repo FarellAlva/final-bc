@@ -59,7 +59,7 @@ describe('proposalStatus', () => {
   it('names each on-chain status in plain words', () => {
     expect(proposalStatus(0)).toEqual({ label: 'Waiting for votes', tone: 'warn' });
     expect(proposalStatus(1)).toEqual({ label: 'Paid to vendor', tone: 'ok' });
-    expect(proposalStatus(2)).toEqual({ label: 'Frozen by BPK', tone: 'bad' });
+    expect(proposalStatus(2)).toEqual({ label: 'Frozen by auditors', tone: 'bad' });
     expect(proposalStatus(3)).toEqual({ label: 'Delivered', tone: 'ok' });
   });
   it('handles unknown codes', () => {
@@ -108,6 +108,12 @@ describe('eventSentence', () => {
     );
     expect(eventSentence({ id: '12', kind: 'CAMPAIGN_CLOSE_FROZEN', ts: '', nodeId: 'val-1-kemensos', campaignId: 1 })).toBe(
       'Kemensos froze the close of campaign 1'
+    );
+    expect(
+      eventSentence({ id: '13', kind: 'AUDITOR_PROPOSAL_FREEZE_VOTE', ts: '', nodeId: 'val-1-kemensos', proposalId: 4, freezeVoteCount: 1 })
+    ).toBe('Kemensos voted to freeze proposal 4 (1 of 2)');
+    expect(eventSentence({ id: '14', kind: 'AUDITOR_PROPOSAL_FROZEN', ts: '', proposalId: 4 })).toBe(
+      'Proposal 4 frozen by both auditors (2 of 2)'
     );
   });
   it('turns unknown kinds into readable text', () => {

@@ -11,6 +11,8 @@ pub const VALIDATOR_COUNT: usize = 7;
 pub const SECTOR_COUNT: usize = 5;
 pub const MAX_PER_SECTOR: u8 = 2;
 pub const PBFT_QUORUM: u8 = 5;
+pub const SECTOR_AUDITOR: u8 = 2;
+pub const FREEZE_QUORUM: u8 = 2;
 
 pub const CONSORTIUM_SIZE: usize = 416;
 pub const CAMPAIGN_SIZE: usize = 168;
@@ -91,6 +93,21 @@ pub fn find_active_validator_index(consortium_data: &[u8], candidate: &Pubkey) -
         let off = validator_slot_offset(i);
         let active = consortium_data[off + 33];
         if active == 1 && &consortium_data[off..off + 32] == candidate.as_ref() {
+            return Some(i);
+        }
+    }
+    None
+}
+
+pub fn find_active_auditor_index(consortium_data: &[u8], candidate: &Pubkey) -> Option<usize> {
+    for i in 0..VALIDATOR_COUNT {
+        let off = validator_slot_offset(i);
+        let sector = consortium_data[off + 32];
+        let active = consortium_data[off + 33];
+        if active == 1
+            && sector == SECTOR_AUDITOR
+            && &consortium_data[off..off + 32] == candidate.as_ref()
+        {
             return Some(i);
         }
     }

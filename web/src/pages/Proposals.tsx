@@ -70,7 +70,7 @@ export function ProposalsPage() {
         }
       />
 
-      <Panel title="All proposals" aside="Payment needs 5 of 7 votes, delivery needs 2 of 3 attestations">
+      <Panel title="All proposals" aside="Payment needs 5 of 7 votes, freeze needs 2 of 2 auditors, delivery needs 2 of 3 attestations">
         {proposals.length === 0 ? (
           <p className="empty">No proposals yet. Record a donation, then submit a proposal to pay a vendor.</p>
         ) : (
@@ -96,6 +96,7 @@ export function ProposalsPage() {
                   const status = proposalStatus(p.status);
                   const actions = roleProposalActions(p, proof?.attestedRoles ?? [], activeRole, nodes);
                   const voters = voterNames(p.approvedValidatorIndices);
+                  const freezeVoters = voterNames(actions.freezeVotedIndices);
                   return (
                     <tr key={p.pda}>
                       <td>
@@ -110,6 +111,11 @@ export function ProposalsPage() {
                       </td>
                       <td>
                         <StatusDot tone={status.tone}>{status.label}</StatusDot>
+                        {p.status === 0 && actions.freezeVoteCount > 0 && (
+                          <div className="faint" style={{ fontSize: 12, marginTop: 2 }}>
+                            Freeze: {actions.freezeVoteCount} of 2{freezeVoters.length > 0 ? ` (${freezeVoters.join(', ')})` : ''}
+                          </div>
+                        )}
                       </td>
                       <td>
                         {proof ? `${proof.attestationCount} of 3` : '0 of 3'}
@@ -166,13 +172,18 @@ export function ProposalsPage() {
                               {actions.blockedReason}
                             </button>
                           )}
+                          {actions.alreadyVotedFreeze && (
+                            <StatusDot tone="bad">
+                              Freeze voted ({actions.validatorLabel} · {actions.freezeVoteCount}/2)
+                            </StatusDot>
+                          )}
                           {actions.canFreeze && (
                             <button
                               type="button"
                               className="btn btn-sm btn-danger"
                               disabled={Boolean(busy)}
                               onClick={() => {
-                                const auditorLabel = actions.validatorLabel ?? 'BPK';
+                                const auditorLabel = actions.validatorLabel ?? 'Auditors';
                                 void runAction(
                                   'Freeze proposal',
                                   () =>
@@ -181,11 +192,16 @@ export function ProposalsPage() {
                                       auditorNodeId: activeRole !== 'operator' ? activeRole : undefined,
                                       reason: `Possible price mark-up found by ${auditorLabel}`
                                     }),
-                                  `Proposal ${p.proposalId} frozen by ${auditorLabel}`
+                                  (r: any) =>
+                                    r?.frozen
+                                      ? `Proposal ${p.proposalId} frozen by both auditors (2 of 2)`
+                                      : `${auditorLabel} voted to freeze proposal ${p.proposalId} (${r?.freezeVoteCount ?? actions.freezeVoteCount + 1} of 2 — needs second auditor)`
                                 );
                               }}
                             >
-                              Freeze ({actions.validatorLabel ?? 'BPK'})
+                              {actions.mode === 'validator'
+                                ? `Vote freeze (${actions.validatorLabel} · ${actions.freezeVoteCount}/2)`
+                                : `Freeze (2/2 Auditors)`}
                             </button>
                           )}
                           {actions.attest.map((role) => (

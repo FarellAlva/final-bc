@@ -9,6 +9,7 @@ import path from 'node:path';
 import { Keypair, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js';
 import { WebSocketServer, WebSocket } from 'ws';
 import { pickCloseVoters } from './closeVoters.js';
+import { pickFreezeAuditors } from './freezeVoters.js';
 import { createSerialQueue } from './serialQueue.js';
 import { startSepoliaReader } from './sepoliaReader.js';
 import { PeerConfig } from './pbft.js';
@@ -324,6 +325,15 @@ export function startGatewayContainer(opts: {
     }
 
     const state = await solana.fetchAllOnChainState();
+    if (state.consortium) {
+      const quorumSigners = validatorKeypairs.slice(0, 5);
+      for (const peer of opts.peers) {
+        const onChainVal = state.consortium.validators[peer.index];
+        if (onChainVal && onChainVal.pubkey === peer.pubkey && onChainVal.sector !== peer.sector) {
+          await solana.rotateValidator(quorumSigners, peer.index, new PublicKey(peer.pubkey), peer.sector);
+        }
+      }
+    }
     if (state.campaigns.length === 0) {
       const pbft = await executePbftRound('CREATE_CAMPAIGN', {
         campaignId: 1,
@@ -908,34 +918,115 @@ export function startGatewayContainer(opts: {
     const disputeMatch = url.pathname.match(/^\/api\/proposals\/(\d+)\/dispute$/);
     if (req.method === 'POST' && disputeMatch) {
       try {
+        await ensureBootstrapped();
         const proposalId = Number(disputeMatch[1]);
         const body = await readBody(req);
         const campaignId = Number(body.campaignId || 1);
-        const auditorNodeId = body.auditorNodeId ? String(body.auditorNodeId).trim() : 'val-3-bpk';
-        const auditorIdx = opts.peers.findIndex((p) => p.id === auditorNodeId);
-        if (auditorIdx < 0 || opts.peers[auditorIdx].sector !== 2) {
-          throw new Error(`Validator ${auditorNodeId} is not an auditor`);
-        }
-        const auditorNode = clusterNodes[auditorIdx];
-        if (auditorNode && (!auditorNode.online || auditorNode.mode === 'byzantine')) {
-          throw new Error(`${opts.peers[auditorIdx].orgName} is currently ${auditorNode.online ? 'in conflicting-votes mode' : 'offline'}`);
-        }
-        const auditorPeer = opts.peers[auditorIdx];
-        const reason = String(body.reason || `Anomali harga satuan terdeteksi oleh ${auditorPeer.orgName}`);
+        const requestedAuditorNodeId = body.auditorNodeId ? String(body.auditorNodeId).trim() : undefined;
 
-        const metric = await solana.flagDispute(bpkKeypair, campaignId, proposalId, reason);
-        const pbft = await executePbftRound('BPK_AUDITOR_FREEZE', {
+        const before = await solana.fetchAllOnChainState();
+        const campaign = before.campaigns.find((c) => c.campaignId === campaignId);
+        const proposal = before.proposals.find((p) => p.proposalId === proposalId && (!campaign || p.campaign === campaign.pda));
+        if (!proposal) throw new Error(`Proposal ${proposalId} not found`);
+        if (proposal.status !== 0) throw new Error(`Proposal ${proposalId} is no longer waiting for votes`);
+
+        const candidates = opts.peers.map((p, idx) => {
+          const node = clusterNodes[idx];
+          return {
+            index: p.index,
+            id: p.id,
+            orgName: p.orgName,
+            sector: p.sector,
+            online: node ? Boolean(node.online) : true,
+            mode: node ? String(node.mode ?? 'healthy') : 'healthy'
+          };
+        });
+        const signerIndices = pickFreezeAuditors(
+          candidates,
+          proposal.freezeVotedValidatorIndices ?? [],
+          requestedAuditorNodeId
+        );
+
+        const txMetrics: any[] = [];
+        for (const idx of signerIndices) {
+          const peer = opts.peers[idx];
+          const reason = String(body.reason || `Anomali harga satuan terdeteksi oleh ${peer.orgName}`);
+          const freezeRes = await postJson(
+            `${peer.url}/solana/flag-dispute`,
+            { campaignId, proposalId, reason },
+            8000
+          );
+          if (!freezeRes.ok) {
+            throw new Error(`Container ${peer.id} failed on-chain freeze vote: ${freezeRes.data?.error}`);
+          }
+          if (freezeRes.data?.metric) {
+            txMetrics.push(freezeRes.data.metric);
+            solana.metrics.unshift(freezeRes.data.metric);
+          }
+        }
+
+        const after = await solana.fetchAllOnChainState();
+        const updated = after.proposals.find((p) => p.pda === proposal.pda);
+        const freezeVoteCount = updated?.freezeVoteCount ?? (proposal.freezeVoteCount ?? 0) + signerIndices.length;
+        const freezeVotedValidatorIndices = updated?.freezeVotedValidatorIndices ?? [
+          ...(proposal.freezeVotedValidatorIndices ?? []),
+          ...signerIndices
+        ];
+        const frozen = updated?.status === 2;
+        const lastPeer = opts.peers[signerIndices[signerIndices.length - 1]];
+        const auditorIds = signerIndices.map((idx) => opts.peers[idx].id);
+        const reason = String(body.reason || `Anomali harga satuan terdeteksi oleh ${lastPeer?.orgName ?? 'Auditor'}`);
+
+        const pbft = await executePbftRound(frozen ? 'AUDITOR_PROPOSAL_FROZEN' : 'AUDITOR_PROPOSAL_FREEZE_VOTE', {
           campaignId,
           proposalId,
-          auditor: auditorPeer.pubkey,
-          auditorNodeId: auditorPeer.id,
+          auditors: auditorIds,
+          freezeVoteCount,
+          frozen,
           reason
         });
-        await attachSolanaTxToContainers(pbft.committedBlock.blockHash, metric.signature);
+        const finalMetric = txMetrics[txMetrics.length - 1];
+        if (finalMetric?.signature) {
+          await attachSolanaTxToContainers(pbft.committedBlock.blockHash, finalMetric.signature);
+        }
         await pollSolanaState();
 
-        return sendJson(res, 200, { ok: true, auditorId: auditorPeer.id, metric, pbft });
+        pushEvent(
+          frozen
+            ? {
+                kind: 'AUDITOR_PROPOSAL_FROZEN',
+                campaignId,
+                proposalId,
+                nodeId: lastPeer?.id,
+                orgName: lastPeer?.orgName,
+                auditorIds,
+                freezeVoteCount,
+                signature: finalMetric?.signature ?? ''
+              }
+            : {
+                kind: 'AUDITOR_PROPOSAL_FREEZE_VOTE',
+                campaignId,
+                proposalId,
+                nodeId: lastPeer?.id,
+                orgName: lastPeer?.orgName,
+                freezeVoteCount,
+                signature: finalMetric?.signature ?? ''
+              }
+        );
+
+        return sendJson(res, 200, {
+          ok: true,
+          auditorId: lastPeer?.id,
+          auditorIds,
+          freezeVoteCount,
+          freezeVotedValidatorIndices,
+          frozen,
+          metric: finalMetric,
+          metrics: txMetrics,
+          pbft
+        });
       } catch (err: any) {
+        await pollSolanaState();
         return sendJson(res, 400, { ok: false, error: err?.message ?? 'DISPUTE_FAILED' });
       }
     }

@@ -41,12 +41,25 @@ describe('roleProposalActions', () => {
     expect(after).toMatchObject({ canSingleVote: false, alreadyVoted: true });
   });
 
-  it('allows BPK and Kemensos auditors to both vote and freeze', () => {
-    const bpk = roleProposalActions({ status: 0, approvedValidatorIndices: [0] }, [], 'val-3-bpk', HEALTHY_NODES);
-    expect(bpk).toMatchObject({ canSingleVote: true, canFreeze: true });
+  it('allows BPK and Kemensos auditors to both vote and freeze, and tracks 2-of-2 freeze votes', () => {
+    const bpk = roleProposalActions({ status: 0, approvedValidatorIndices: [0], freezeVotedValidatorIndices: [] }, [], 'val-3-bpk', HEALTHY_NODES);
+    expect(bpk).toMatchObject({ canSingleVote: true, canFreeze: true, alreadyVotedFreeze: false, freezeVoteCount: 0 });
 
-    const kemensos = roleProposalActions({ status: 0, approvedValidatorIndices: [0] }, [], 'val-1-kemensos', HEALTHY_NODES);
-    expect(kemensos).toMatchObject({ canSingleVote: true, canFreeze: true });
+    const bpkAfterFreezeVote = roleProposalActions(
+      { status: 0, approvedValidatorIndices: [0], freezeVotedValidatorIndices: [3], freezeVoteCount: 1 },
+      [],
+      'val-3-bpk',
+      HEALTHY_NODES
+    );
+    expect(bpkAfterFreezeVote).toMatchObject({ canFreeze: false, alreadyVotedFreeze: true, freezeVoteCount: 1 });
+
+    const kemensosSecondVote = roleProposalActions(
+      { status: 0, approvedValidatorIndices: [0], freezeVotedValidatorIndices: [3], freezeVoteCount: 1 },
+      [],
+      'val-1-kemensos',
+      HEALTHY_NODES
+    );
+    expect(kemensosSecondVote).toMatchObject({ canSingleVote: true, canFreeze: true, alreadyVotedFreeze: false, freezeVoteCount: 1 });
   });
 
   it('blocks voting when the logged-in validator is offline or byzantine', () => {

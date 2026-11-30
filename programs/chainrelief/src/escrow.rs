@@ -16,9 +16,10 @@ use solana_program::{
 };
 
 use crate::state::{
-    find_active_validator_index, is_any_validator, read_pubkey, read_u64, write_pubkey, write_u64,
-    ChainReliefError, CAMPAIGN_SIZE, PROPOSAL_SIZE, STATUS_DISBURSED, STATUS_FROZEN_BY_AUDITOR,
-    STATUS_VOTING, TAG_CAMPAIGN, TAG_CONSORTIUM, TAG_PROPOSAL,
+    find_active_auditor_index, find_active_validator_index, is_any_validator, read_pubkey,
+    read_u64, write_pubkey, write_u64, ChainReliefError, CAMPAIGN_SIZE, FREEZE_QUORUM,
+    PROPOSAL_SIZE, STATUS_DISBURSED, STATUS_FROZEN_BY_AUDITOR, STATUS_VOTING, TAG_CAMPAIGN,
+    TAG_CONSORTIUM, TAG_PROPOSAL,
 };
 
 pub fn process_create_campaign(
@@ -249,6 +250,8 @@ pub fn process_create_proposal(
     out[2] = 0; // approvals_bitmap
     out[3] = 0; // approval_count
     out[4] = STATUS_VOTING;
+    out[5] = 0; // freeze_votes_bitmap
+    out[6] = 0; // freeze_vote_count
     write_pubkey(&mut out, 8, campaign_info.key);
     write_u64(&mut out, 40, proposal_id);
     write_pubkey(&mut out, 48, ngo_signer.key);
@@ -381,7 +384,7 @@ pub fn process_flag_dispute(
     accounts: &[AccountInfo],
     data: &[u8],
 ) -> ProgramResult {
-    // Real-time BPK Auditor intervention: freezes proposal before disbursement
+    // Real-time Auditor intervention: requires both (2/2) active Sector-2 auditors to freeze a proposal
     if data.len() < 32 {
         return Err(ChainReliefError::InvalidInstruction.into());
     }
@@ -405,12 +408,8 @@ pub fn process_flag_dispute(
     if cons_data[0] != TAG_CONSORTIUM {
         return Err(ChainReliefError::NotInitialized.into());
     }
-    let expected_auditor = read_pubkey(&cons_data, 374)?;
-    if auditor_signer.key != &expected_auditor
-        || find_active_validator_index(&cons_data, auditor_signer.key).is_none()
-    {
-        return Err(ChainReliefError::UnauthorizedActor.into());
-    }
+    let v_idx = find_active_auditor_index(&cons_data, auditor_signer.key)
+        .ok_or(ChainReliefError::UnauthorizedActor)?;
 
     let mut prop_data = proposal_info.try_borrow_mut_data()?;
     if prop_data[0] != TAG_PROPOSAL {
@@ -420,10 +419,33 @@ pub fn process_flag_dispute(
         return Err(ChainReliefError::InvalidProposalStatus.into());
     }
 
-    prop_data[4] = STATUS_FROZEN_BY_AUDITOR;
+    let bit = 1u8 << v_idx;
+    if (prop_data[5] & bit) != 0 {
+        return Err(ChainReliefError::DuplicateApproval.into());
+    }
+
+    prop_data[5] |= bit;
+    prop_data[6] = prop_data[5].count_ones() as u8;
+    let freeze_votes = prop_data[6];
     prop_data[216..248].copy_from_slice(&data[0..32]);
     write_u64(&mut prop_data, 248, Clock::get()?.slot);
 
-    msg!("BPK Auditor flagged & FROZE proposal due to anomaly!");
+    if freeze_votes >= FREEZE_QUORUM {
+        prop_data[4] = STATUS_FROZEN_BY_AUDITOR;
+        msg!(
+            "Auditor #{} voted to freeze ({}/{}) -> proposal FROZEN!",
+            v_idx,
+            freeze_votes,
+            FREEZE_QUORUM
+        );
+    } else {
+        msg!(
+            "Auditor #{} voted to freeze proposal ({}/{})",
+            v_idx,
+            freeze_votes,
+            FREEZE_QUORUM
+        );
+    }
+
     Ok(())
 }

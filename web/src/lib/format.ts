@@ -53,7 +53,7 @@ export function proposalStatus(status: number): { label: string; tone: Tone } {
     case 1:
       return { label: 'Paid to vendor', tone: 'ok' };
     case 2:
-      return { label: 'Frozen by BPK', tone: 'bad' };
+      return { label: 'Frozen by auditors', tone: 'bad' };
     case 3:
       return { label: 'Delivered', tone: 'ok' };
     default:
@@ -136,6 +136,12 @@ export function eventSentence(ev: ClusterEvent): string {
       const paid = ev.disbursed ? ', paid out' : '';
       return `${who || nodeName(String(ev.nodeId ?? '')) || 'A validator'} voted to approve proposal ${num(ev.proposalId) ?? '?'}${count !== undefined ? ` (${count} of 5${paid})` : ''}`;
     }
+    case 'AUDITOR_PROPOSAL_FREEZE_VOTE': {
+      const count = num(ev.freezeVoteCount);
+      return `${who || nodeName(String(ev.nodeId ?? '')) || 'An auditor'} voted to freeze proposal ${num(ev.proposalId) ?? '?'}${count !== undefined ? ` (${count} of 2)` : ''}`;
+    }
+    case 'AUDITOR_PROPOSAL_FROZEN':
+      return `Proposal ${num(ev.proposalId) ?? '?'} frozen by both auditors (2 of 2)`;
     case 'SEPOLIA_DONATION_RECEIVED':
       return `${formatEth(String(ev.amountWei ?? '0'))} donated on Sepolia to campaign ${num(ev.campaignId) ?? '?'}`;
     case 'SEPOLIA_LEDGER_ANCHORED':
