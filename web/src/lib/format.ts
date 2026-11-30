@@ -123,10 +123,19 @@ export function eventSentence(ev: ClusterEvent): string {
     }
     case 'CAMPAIGN_CLOSE_REQUESTED':
       return `${nodeName(String(ev.nodeId ?? '')) || 'A validator'} asked to close campaign ${num(ev.campaignId) ?? '?'}`;
+    case 'CAMPAIGN_CLOSE_VOTE': {
+      const count = num(ev.approvalCount);
+      return `${who || nodeName(String(ev.nodeId ?? '')) || 'A validator'} voted to close campaign ${num(ev.campaignId) ?? '?'}${count !== undefined ? ` (${count} of 5)` : ''}`;
+    }
     case 'CAMPAIGN_CLOSE_FROZEN':
-      return `BPK froze the close of campaign ${num(ev.campaignId) ?? '?'}`;
+      return `${who || nodeName(String(ev.nodeId ?? '')) || 'BPK'} froze the close of campaign ${num(ev.campaignId) ?? '?'}`;
     case 'CAMPAIGN_CLOSED':
       return `Campaign ${num(ev.campaignId) ?? '?'} closed; ${formatSol(num(ev.amountLamports))} moved to campaign ${num(ev.destinationCampaignId) ?? '?'}`;
+    case 'VALIDATOR_PROPOSAL_VOTE': {
+      const count = num(ev.approvalCount);
+      const paid = ev.disbursed ? ', paid out' : '';
+      return `${who || nodeName(String(ev.nodeId ?? '')) || 'A validator'} voted to approve proposal ${num(ev.proposalId) ?? '?'}${count !== undefined ? ` (${count} of 5${paid})` : ''}`;
+    }
     case 'SEPOLIA_DONATION_RECEIVED':
       return `${formatEth(String(ev.amountWei ?? '0'))} donated on Sepolia to campaign ${num(ev.campaignId) ?? '?'}`;
     case 'SEPOLIA_LEDGER_ANCHORED':

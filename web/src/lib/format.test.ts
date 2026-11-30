@@ -100,6 +100,15 @@ describe('eventSentence', () => {
       '0.0500 ETH donated on Sepolia to campaign 2'
     );
     expect(eventSentence({ id: '9', kind: 'SEPOLIA_LEDGER_ANCHORED', ts: '', height: 41 })).toBe('Ledger block 41 anchored on Sepolia');
+    expect(eventSentence({ id: '10', kind: 'VALIDATOR_PROPOSAL_VOTE', ts: '', orgName: '1. BNPB', proposalId: 2, approvalCount: 3 })).toBe(
+      'BNPB voted to approve proposal 2 (3 of 5)'
+    );
+    expect(eventSentence({ id: '11', kind: 'CAMPAIGN_CLOSE_VOTE', ts: '', nodeId: 'val-1-kemensos', campaignId: 1, approvalCount: 2 })).toBe(
+      'Kemensos voted to close campaign 1 (2 of 5)'
+    );
+    expect(eventSentence({ id: '12', kind: 'CAMPAIGN_CLOSE_FROZEN', ts: '', nodeId: 'val-1-kemensos', campaignId: 1 })).toBe(
+      'Kemensos froze the close of campaign 1'
+    );
   });
   it('turns unknown kinds into readable text', () => {
     expect(eventSentence({ id: '3', kind: 'SOME_NEW_THING', ts: '' })).toBe('Some new thing');

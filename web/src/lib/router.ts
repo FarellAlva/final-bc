@@ -11,7 +11,18 @@ export const ROUTES = [
   'costs'
 ] as const;
 
+export const SEPOLIA_ROUTES = ['overview', 'donations', 'ledger'] as const;
+
 export type Route = (typeof ROUTES)[number];
+
+export function isSepoliaRoute(route: Route): boolean {
+  return (SEPOLIA_ROUTES as readonly string[]).includes(route);
+}
+
+export function routeForNetwork(route: Route, network: 'local' | 'sepolia'): Route {
+  if (network === 'sepolia' && !isSepoliaRoute(route)) return 'overview';
+  return route;
+}
 
 function pathPart(hash: string): string {
   return hash.replace(/^#\/?/, '').split('?')[0];

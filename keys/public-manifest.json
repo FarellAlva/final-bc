@@ -3,78 +3,78 @@
     "id": "deployer",
     "label": "Consortium Deployer & Fee Relayer",
     "sector": "SYSTEM",
-    "pubkey": "HDm694WqpFEVZU1vGVHVksQ5uycEDVfjUVP5zkPsGNbi"
+    "pubkey": "EhLhtfMYgvir6FX2eZRx5ht4WTfR5W4hoJoqc7M31MPz"
   },
   "program-chainrelief": {
     "id": "program-chainrelief",
     "label": "ChainRelief Solana Program ID",
     "sector": "PROGRAM",
-    "pubkey": "DYUG3RznvF1f9BjX1f48AEkhzLUyxes82NFsnDbSpD8u"
+    "pubkey": "BLJtFzvaqurjcZZNVC6qTRbjQvNKTcf4NLh1g3gNB3qA"
   },
   "val-0-bnpb": {
     "id": "val-0-bnpb",
     "label": "BNPB",
     "sector": "GOVERNMENT",
-    "pubkey": "4BHiNi6HcUvXJxtdoDn8Ahcyk7jPQHD7NbLTsxCsNRfF"
+    "pubkey": "4f1oxeN6VnaFaAjjnCPAKxDwMBRqzmkEQxZhoZapRKxn"
   },
   "val-1-kemensos": {
     "id": "val-1-kemensos",
     "label": "Kemensos",
     "sector": "GOVERNMENT",
-    "pubkey": "9rHx89SxJGzQ2JnyM8mkQrLT2kVdjH7BmTTXq9smhnXt"
+    "pubkey": "2ht5oYDZe5Xkwqz6fpx3EThRpsXCC8zrAGDQoZwEYpLf"
   },
   "val-2-baznas": {
     "id": "val-2-baznas",
     "label": "BAZNAS",
     "sector": "PHILANTHROPY",
-    "pubkey": "4DRHPoyRqXa1Y7y1u2YUuEJko5RTaRHkXkgAmngeakvu"
+    "pubkey": "oEmP8mcKPCLFRBtG6zeYzx4MpurEidUR5NfHjCT9LhA"
   },
   "val-3-bpk": {
     "id": "val-3-bpk",
     "label": "BPK (Auditor)",
     "sector": "AUDITOR",
-    "pubkey": "HCQE4TFQH1BbteXqw1dL3g5QLd5FeUCZedJYoRkoABoz"
+    "pubkey": "GVWBidwMbDjwYWtjo3e3Xd6jUFWyZko1u28yQnxnbqcr"
   },
   "val-4-ojk": {
     "id": "val-4-ojk",
     "label": "OJK",
     "sector": "FINANCE",
-    "pubkey": "4BuAnCwMXggAK4KQ94oVXyy9eSp6TWYiYUxzwUqQthhm"
+    "pubkey": "EEmqqFTgnoNb3LMBV5UjnMdQDyKGmyRuodqaA1bwseM4"
   },
   "val-5-bank": {
     "id": "val-5-bank",
     "label": "Bank Penyalur BUMN",
     "sector": "FINANCE",
-    "pubkey": "3TU7RQB2E9KVZP3qWsSKA4LS62VvYVNv86sapjKM5faM"
+    "pubkey": "7M6VFkQU3nDo4acJUBPyR8mV6JxYmkxXUZKGwmK4iJjy"
   },
   "val-6-ngo": {
     "id": "val-6-ngo",
     "label": "Konsorsium NGO / PMI",
     "sector": "CIVIL_SOCIETY",
-    "pubkey": "EEij5DsYmuCTzXQZgoeAmhjhPvWfysDEbq8uUgEWPQgt"
+    "pubkey": "CgVJw1rYnwvS9sEXJYARpRgaPGPVb5YwvwKPX3VGvjhM"
   },
   "actor-ngo-proposer": {
     "id": "actor-ngo-proposer",
     "label": "Yayasan Tanggap Darurat (NGO Proposer)",
     "sector": "FIELD_NGO",
-    "pubkey": "AVUem76Nv64h4zs5GUD6T7vpqjfZT1EdvsQY2HMe8mYD"
+    "pubkey": "HdYUtMb4mVaDBtQeMth73NSFoxSLF24ogmhrsWyG7z7y"
   },
   "actor-bpbd-posko": {
     "id": "actor-bpbd-posko",
     "label": "BPBD Posko Wilayah Terdampak",
     "sector": "FIELD_BPBD",
-    "pubkey": "AZd749ZvdUvA3s8bGhVtmB4NZWkgKTphhZ4CvpHTBmo"
+    "pubkey": "3GMy8JAXqY4eMuYi6TwEQnEgws7tnZuzgr2e23a4wVyG"
   },
   "actor-vendor-logistik": {
     "id": "actor-vendor-logistik",
     "label": "PT Logistik Nusantara (Verified Vendor)",
     "sector": "FIELD_VENDOR",
-    "pubkey": "ED5aMeFfr9noRdARrYSWUTCMD52PnhsWfcM5YD4AvWQW"
+    "pubkey": "DNrZj3WqmXTKGv8A7J6TfjKThz6iygPFVVKErwMjm4Dd"
   },
   "watchdog-univ": {
     "id": "watchdog-univ",
     "label": "Watchdog Universitas & Jurnalis",
     "sector": "WATCHDOG",
-    "pubkey": "D6Pe1KC7BaNLrzqQqtkeiyyjcfoRqLvtjLYEZ1bM2pZK"
+    "pubkey": "2viZfT5Qj4Ya7m57fxKPYWwF1UssAyt1DD112svh43Es"
   }
 }

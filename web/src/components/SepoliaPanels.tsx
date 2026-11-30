@@ -17,7 +17,7 @@ const ABI = [
 /** Text for a Sepolia connection that isn't working, or null when it is. */
 function sepoliaProblem(sepolia: any): string | null {
   if (!sepolia || sepolia.state === 'not-configured') {
-    return 'Sepolia not configured. Deploy the contract from Remix and fill in contracts-evm/deployment.sepolia.json.';
+    return 'Sepolia contract not configured yet. Deploy ChainReliefSepolia in Remix and enter its address via Configure Sepolia.';
   }
   if (sepolia.state === 'misconfigured') return `Sepolia misconfigured: ${sepolia.reason}`;
   if (sepolia.state === 'unreachable') return `Sepolia unreachable: ${sepolia.reason}`;
@@ -31,7 +31,7 @@ async function contractFor(wallet: any, address: string) {
 }
 
 export function SepoliaDonationsPanel() {
-  const { snapshot, wallet } = useCluster();
+  const { snapshot, wallet, setSepoliaConfigOpen } = useCluster();
   const { runAction, busy } = useActions();
   const sepolia = snapshot?.sepolia;
   const campaigns: any[] = snapshot?.onChain?.campaigns ?? [];
@@ -65,15 +65,25 @@ export function SepoliaDonationsPanel() {
     <Panel
       title="Sepolia donations"
       aside={
-        sepolia?.address ? (
-          <a href={etherscanAddress(sepolia.address)} target="_blank" rel="noreferrer" className="mono">
-            {shortHash(sepolia.address)}
-          </a>
-        ) : undefined
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          {sepolia?.address && (
+            <a href={etherscanAddress(sepolia.address)} target="_blank" rel="noreferrer" className="mono">
+              {shortHash(sepolia.address)}
+            </a>
+          )}
+          <button type="button" className="btn btn-sm" onClick={() => setSepoliaConfigOpen(true)}>
+            {sepolia?.address ? 'Settings' : 'Configure Sepolia'}
+          </button>
+        </div>
       }
     >
       {problem ? (
-        <p className="empty">{problem}</p>
+        <div className="empty" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <span>{problem}</span>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => setSepoliaConfigOpen(true)}>
+            Configure Sepolia
+          </button>
+        </div>
       ) : (
         <div className="grid-2 sepolia-grid">
           <form className="panel-body form" onSubmit={donate}>
@@ -155,7 +165,7 @@ export function SepoliaDonationsPanel() {
 }
 
 export function SepoliaAnchorPanel() {
-  const { snapshot, wallet, callApi } = useCluster();
+  const { snapshot, wallet, callApi, setSepoliaConfigOpen } = useCluster();
   const { runAction, busy } = useActions();
   const sepolia = snapshot?.sepolia;
   const problem = sepoliaProblem(sepolia);
@@ -180,15 +190,25 @@ export function SepoliaAnchorPanel() {
     <Panel
       title="Sepolia anchor"
       aside={
-        problem ? undefined : (
-          <button type="button" className="btn" disabled={Boolean(busy) || !button.enabled} title={button.hint} onClick={doAnchor}>
-            {busy === 'Anchor to Sepolia' ? 'Waiting for MetaMask…' : 'Anchor to Sepolia'}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button type="button" className="btn btn-sm" onClick={() => setSepoliaConfigOpen(true)}>
+            {sepolia?.address ? 'Settings' : 'Configure Sepolia'}
           </button>
-        )
+          {!problem && (
+            <button type="button" className="btn btn-sm" disabled={Boolean(busy) || !button.enabled} title={button.hint} onClick={doAnchor}>
+              {busy === 'Anchor to Sepolia' ? 'Waiting for MetaMask…' : 'Anchor to Sepolia'}
+            </button>
+          )}
+        </div>
       }
     >
       {problem ? (
-        <p className="empty">{problem}</p>
+        <div className="empty" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <span>{problem}</span>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => setSepoliaConfigOpen(true)}>
+            Configure Sepolia
+          </button>
+        </div>
       ) : (
         <div className="panel-body anchor-body">
           <StatusDot tone={status.tone}>{status.text}</StatusDot>

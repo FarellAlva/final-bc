@@ -532,7 +532,8 @@ textarea {
   gap: 5px;
   align-content: start;
 }
-.field > span {
+.field > span,
+.field > label {
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -862,4 +863,110 @@ textarea {
 }
 .facts dd {
   margin: 0;
+}
+.sepolia-summary {
+  display: grid;
+  gap: 10px;
+}
+
+/* Quick validator login bar */
+.rolebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 24px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.rolebar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.rolebar-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms, border-color 120ms, color 120ms;
+}
+.role-chip:hover {
+  border-color: var(--faint);
+  color: var(--ink);
+}
+.role-chip[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.role-chip[aria-pressed='true'] .role-dot {
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent-ink) 70%, transparent);
+}
+.role-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.role-dot.dot-ok {
+  background: var(--ok);
+}
+.role-dot.dot-bad {
+  background: var(--bad);
+}
+.role-dot.dot-off {
+  background: var(--faint);
+}
+.role-shield {
+  flex: none;
+  opacity: 0.85;
+}
+.rolebar-status {
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.rolebar-status strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.you-mark {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--accent);
+  color: var(--accent-ink);
+  vertical-align: 1px;
+}
+
+@media (max-width: 900px) {
+  .rolebar {
+    padding: 8px 16px;
+  }
+  .rolebar-status {
+    margin-left: 0;
+  }
 }

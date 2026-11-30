@@ -4,8 +4,10 @@ import {
   readyToRecord,
   donationPayload,
   eventKey,
+  mergeSepoliaConfig,
   parseDeployment,
   recordedSepoliaKeys,
+  totalSepoliaWei,
   unseenEvents
 } from './sepoliaCore.js';
 
@@ -95,5 +97,38 @@ describe('readyToRecord', () => {
     expect(readyToRecord([], [])).toBe(false);
     expect(readyToRecord(blocks, null)).toBe(false);
     expect(readyToRecord(blocks, [])).toBe(true);
+  });
+});
+
+describe('mergeSepoliaConfig', () => {
+  const base = { chainId: 11155111, address: '', deployBlock: 0, abi: ABI };
+  const defaultRpc = 'https://ethereum-sepolia-rpc.publicnode.com';
+
+  it('merges runtime overrides while preserving base ABI and chainId', () => {
+    const addr = '0x' + 'a'.repeat(40);
+    const r = mergeSepoliaConfig(base, { address: addr, deployBlock: 7500123, rpcUrl: 'https://rpc.sepolia.org' }, defaultRpc);
+    expect(r).toEqual({
+      ok: true,
+      config: { rpcUrl: 'https://rpc.sepolia.org', address: addr, deployBlock: 7500123, chainId: 11155111, abi: ABI }
+    });
+  });
+
+  it('allows clearing contract address back to empty string', () => {
+    const r = mergeSepoliaConfig({ ...base, address: '0x' + '1'.repeat(40) }, { address: '' }, defaultRpc);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.config.address).toBe('');
+  });
+
+  it('rejects malformed addresses, RPC URLs, and negative deploy blocks', () => {
+    expect(mergeSepoliaConfig(base, { address: '0x123' }, defaultRpc).ok).toBe(false);
+    expect(mergeSepoliaConfig(base, { rpcUrl: 'ftp://bad' }, defaultRpc).ok).toBe(false);
+    expect(mergeSepoliaConfig(base, { deployBlock: -5 }, defaultRpc).ok).toBe(false);
+  });
+});
+
+describe('totalSepoliaWei', () => {
+  it('sums campaign wei amounts using bigint precision', () => {
+    expect(totalSepoliaWei({ 1: '100000000000000000', 2: '250000000000000000' })).toBe('350000000000000000');
+    expect(totalSepoliaWei({})).toBe('0');
   });
 });

@@ -291,9 +291,6 @@ export interface TxExecutionMetric {
 export class ChainReliefSolanaBridge {
   public connection: Connection;
   public rpcUrl: string;
-  private devnetProbeConnection: Connection | null = null;
-  private lastDevnetProbeAt = 0;
-  private cachedDevnetStatus = { reachable: false, slot: null as number | null, deployerDevnetBalance: 0, programDeployedOnDevnet: false };
   public readonly programId: PublicKey;
   public readonly deployer: Keypair;
   public readonly keysDir: string;
@@ -741,7 +738,6 @@ export class ChainReliefSolanaBridge {
     vendorBalanceLamports: number;
     deployerBalanceLamports: number;
     currentSlot: number;
-    devnetStatus: { reachable: boolean; slot: number | null; deployerDevnetBalance: number; programDeployedOnDevnet: boolean };
   }> {
     const consortiumPda = deriveConsortiumPda(this.programId, this.deployer.publicKey);
     const [consInfo, currentSlot, deployerBalanceLamports] = await Promise.all([
@@ -749,27 +745,6 @@ export class ChainReliefSolanaBridge {
       this.connection.getSlot().catch(() => 0),
       this.connection.getBalance(this.deployer.publicKey).catch(() => 0)
     ]);
-
-    if (Date.now() - this.lastDevnetProbeAt > 60_000) {
-      this.lastDevnetProbeAt = Date.now();
-      try {
-        this.devnetProbeConnection ??= new Connection('https://api.devnet.solana.com', 'confirmed');
-        const [dSlot, dBal, dProg] = await Promise.all([
-          this.devnetProbeConnection.getSlot(),
-          this.devnetProbeConnection.getBalance(this.deployer.publicKey),
-          this.devnetProbeConnection.getAccountInfo(this.programId)
-        ]);
-        this.cachedDevnetStatus = {
-          reachable: true,
-          slot: dSlot,
-          deployerDevnetBalance: dBal,
-          programDeployedOnDevnet: Boolean(dProg?.executable)
-        };
-      } catch {
-        // Devnet probe optional if offline
-      }
-    }
-    const devnetStatus = this.cachedDevnetStatus;
 
     if (!consInfo || consInfo.data.length < 416) {
       return {
@@ -780,8 +755,7 @@ export class ChainReliefSolanaBridge {
         closures: [],
         vendorBalanceLamports: 0,
         deployerBalanceLamports,
-        currentSlot,
-        devnetStatus
+        currentSlot
       };
     }
 
@@ -825,8 +799,7 @@ export class ChainReliefSolanaBridge {
       closures,
       vendorBalanceLamports,
       deployerBalanceLamports,
-      currentSlot,
-      devnetStatus
+      currentSlot
     };
   }
 }

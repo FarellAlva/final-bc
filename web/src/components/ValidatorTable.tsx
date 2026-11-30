@@ -16,6 +16,7 @@ export function ValidatorTable({
   tampered,
   outOfSync,
   leaderIndex,
+  activeNodeId,
   renderActions,
   onOpenLedger
 }: {
@@ -23,6 +24,7 @@ export function ValidatorTable({
   tampered: string[];
   outOfSync: string[];
   leaderIndex: number | null;
+  activeNodeId?: string;
   renderActions?: (node: NodeView) => ReactNode;
   onOpenLedger?: (nodeId: string) => void;
 }) {
@@ -55,6 +57,7 @@ export function ValidatorTable({
                     name
                   )}
                   {n.online && leaderIndex === n.nodeIndex && <span className="leader-mark">leader</span>}
+                  {activeNodeId === n.nodeId && <span className="you-mark">you</span>}
                 </td>
                 <td>{SECTOR_NAMES[n.sector] ?? '—'}</td>
                 <td>

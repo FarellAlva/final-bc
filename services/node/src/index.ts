@@ -20,7 +20,7 @@ const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
 const VALIDATOR_SPECS: Array<{ index: number; id: string; orgName: string; sector: number; defaultHost: string; defaultPort: number }> = [
   { index: 0, id: 'val-0-bnpb', orgName: '1. BNPB', sector: 0, defaultHost: 'val-0-bnpb', defaultPort: 4100 },
-  { index: 1, id: 'val-1-kemensos', orgName: '2. Kemensos', sector: 0, defaultHost: 'val-1-kemensos', defaultPort: 4101 },
+  { index: 1, id: 'val-1-kemensos', orgName: '2. Kemensos (Auditor)', sector: 2, defaultHost: 'val-1-kemensos', defaultPort: 4101 },
   { index: 2, id: 'val-2-baznas', orgName: '3. BAZNAS', sector: 1, defaultHost: 'val-2-baznas', defaultPort: 4102 },
   { index: 3, id: 'val-3-bpk', orgName: '4. BPK (Auditor)', sector: 2, defaultHost: 'val-3-bpk', defaultPort: 4103 },
   { index: 4, id: 'val-4-ojk', orgName: '5. OJK', sector: 3, defaultHost: 'val-4-ojk', defaultPort: 4104 },
@@ -65,6 +65,7 @@ if (role === 'all') {
   startGatewayContainer({
     port,
     keysDir,
+    dataDir,
     solanaRpcUrl,
     peers,
     watchdogUrl: 'http://127.0.0.1:4107'
@@ -73,6 +74,7 @@ if (role === 'all') {
   startGatewayContainer({
     port,
     keysDir,
+    dataDir,
     solanaRpcUrl,
     peers,
     watchdogUrl: useLocalhost ? 'http://127.0.0.1:4107' : watchdogUrl

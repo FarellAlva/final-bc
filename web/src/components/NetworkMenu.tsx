@@ -1,21 +1,51 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
-import { Check, ChevronsUpDown } from 'lucide-react';
-import { formatSol, shortHash } from '../lib/format';
-import { useCluster } from './ClusterProvider';
+import { Check, ChevronsUpDown, Settings2 } from 'lucide-react';
+import { shortHash } from '../lib/format';
+import { isSepoliaRoute, navigate, useRoute } from '../lib/router';
+import { useCluster, type NetworkView } from './ClusterProvider';
 import { useActions } from './Toasts';
 
-const NETWORKS = [
-  { label: 'Local network', rpcUrl: 'http://solana-svm:8899' },
-  { label: 'Solana devnet', rpcUrl: 'https://api.devnet.solana.com' }
+const NETWORKS: { id: NetworkView; label: string; sub: string }[] = [
+  { id: 'local', label: 'Solana SVM', sub: 'Local escrow, proposals & PBFT' },
+  { id: 'sepolia', label: 'Ethereum Sepolia', sub: 'ETH donations & ledger anchor' }
 ];
 
 export function NetworkMenu() {
-  const { snapshot, callApi } = useCluster();
-  const { runAction, busy } = useActions();
+  const { snapshot, activeNetwork, setActiveNetwork, setSepoliaConfigOpen } = useCluster();
+  const { route } = useRoute();
+  const { notify } = useActions();
   const rpcUrl = snapshot?.rpcUrl ?? '';
   const displayRpcUrl = snapshot?.publicRpcUrl || rpcUrl;
-  const current = NETWORKS.find((n) => rpcUrl === n.rpcUrl) ?? (rpcUrl.includes('devnet') ? NETWORKS[1] : NETWORKS[0]);
-  const devnet = snapshot?.onChain?.devnetStatus;
+  const sepolia = snapshot?.sepolia;
+  const current = NETWORKS.find((n) => n.id === activeNetwork) ?? NETWORKS[0];
+
+  const selectNetwork = (net: NetworkView) => {
+    setActiveNetwork(net);
+    if (net === 'sepolia') {
+      if (!isSepoliaRoute(route)) navigate('overview');
+      if (!sepolia || sepolia.state === 'not-configured') {
+        notify({ tone: 'ok', text: 'Switched to Ethereum Sepolia — set your contract address to start tracking' });
+        setSepoliaConfigOpen(true);
+      } else {
+        notify({ tone: 'ok', text: 'Switched to Ethereum Sepolia' });
+      }
+    } else {
+      notify({ tone: 'ok', text: 'Switched to Solana SVM (local network)' });
+    }
+  };
+
+  const sepoliaSummary = (() => {
+    if (!sepolia) return 'checking…';
+    if (sepolia.state === 'ok') {
+      return sepolia.latestBlock ? `Block #${sepolia.latestBlock.toLocaleString()}` : 'Connected';
+    }
+    if (sepolia.state === 'misconfigured') return `Misconfigured (${sepolia.reason ?? 'check address'})`;
+    if (sepolia.reachable && sepolia.latestBlock) {
+      return `Block #${sepolia.latestBlock.toLocaleString()} (no contract)`;
+    }
+    if (sepolia.state === 'unreachable') return 'Unreachable';
+    return 'Not configured';
+  })();
 
   return (
     <Menu.Root>
@@ -30,30 +60,51 @@ export function NetworkMenu() {
         <Menu.Content className="menu" align="start" sideOffset={6}>
           <div className="menu-label">Network</div>
           {NETWORKS.map((n) => (
-            <Menu.Item
-              key={n.rpcUrl}
-              className="menu-item"
-              disabled={Boolean(busy)}
-              onSelect={() =>
-                runAction(`Switch to ${n.label.toLowerCase()}`, () => callApi('/api/cluster/switch-rpc', { rpcUrl: n.rpcUrl }), `Switched to ${n.label.toLowerCase()}`)
-              }
-            >
-              {n.label}
-              {n === current && <Check size={14} className="check" aria-label="current" />}
+            <Menu.Item key={n.id} className="menu-item" onSelect={() => selectNetwork(n.id)}>
+              <span>
+                {n.label}
+                <span className="faint" style={{ display: 'block', fontSize: 11.5 }}>
+                  {n.sub}
+                </span>
+              </span>
+              {n.id === current.id && <Check size={14} className="check" aria-label="current" />}
             </Menu.Item>
           ))}
+          {activeNetwork === 'sepolia' && (
+            <>
+              <Menu.Separator className="menu-sep" />
+              <Menu.Item className="menu-item" onSelect={() => setSepoliaConfigOpen(true)}>
+                <Settings2 size={14} aria-hidden="true" />
+                Configure Sepolia tracking…
+              </Menu.Item>
+            </>
+          )}
           <div className="menu-sep" />
           <div className="menu-info">
-            <span>
-              RPC <span className="mono">{displayRpcUrl || 'not connected'}</span>
-            </span>
-            <span>Slot {snapshot?.onChain?.currentSlot?.toLocaleString() ?? 'unknown'}</span>
-            <span>
-              Devnet {devnet?.reachable ? `reachable, deployer holds ${formatSol(devnet.deployerDevnetBalance)}` : 'not reachable'}
-            </span>
-            <span>
-              Deployer <span className="mono">{shortHash(snapshot?.deployerPubkey)}</span>
-            </span>
+            {activeNetwork === 'sepolia' ? (
+              <>
+                <span>
+                  Sepolia RPC <span className="mono">{sepolia?.rpcUrl || 'not set'}</span>
+                </span>
+                <span>{sepoliaSummary}</span>
+                <span>
+                  Contract <span className="mono">{shortHash(sepolia?.address)}</span>
+                </span>
+                <span>
+                  Owner <span className="mono">{shortHash(sepolia?.owner)}</span>
+                </span>
+              </>
+            ) : (
+              <>
+                <span>
+                  Solana RPC <span className="mono">{displayRpcUrl || 'not connected'}</span>
+                </span>
+                <span>Slot {snapshot?.onChain?.currentSlot?.toLocaleString() ?? 'unknown'}</span>
+                <span>
+                  Deployer <span className="mono">{shortHash(snapshot?.deployerPubkey)}</span>
+                </span>
+              </>
+            )}
           </div>
         </Menu.Content>
       </Menu.Portal>

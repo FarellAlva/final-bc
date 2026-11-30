@@ -1,9 +1,11 @@
 import { useEffect, useState, type ComponentType } from 'react';
-import { ClusterProvider } from './components/ClusterProvider';
+import { ClusterProvider, useCluster } from './components/ClusterProvider';
+import { RoleBar } from './components/RoleBar';
+import { SepoliaConfigDialog } from './components/SepoliaConfigDialog';
 import { Sidebar } from './components/Sidebar';
 import { ToastProvider } from './components/Toasts';
 import { TopBar } from './components/TopBar';
-import { useRoute, type Route } from './lib/router';
+import { navigate, routeForNetwork, useRoute, type Route } from './lib/router';
 import { applyTheme, readTheme, saveTheme, type ThemeMode } from './lib/theme';
 import { CampaignsPage } from './pages/Campaigns';
 import { DonationsPage } from './pages/Donations';
@@ -14,29 +16,37 @@ import { SecurityTestsPage } from './pages/SecurityTests';
 import { TxCostsPage } from './pages/TxCosts';
 import { ValidatorsPage } from './pages/Validators';
 
-const PAGES: Record<Route, { title: string; component: ComponentType }> = {
-  overview: { title: 'Overview', component: OverviewPage },
+const PAGES: Record<Route, { title: string; sepoliaTitle?: string; component: ComponentType }> = {
+  overview: { title: 'Overview', sepoliaTitle: 'Ethereum Sepolia', component: OverviewPage },
   validators: { title: 'Validators', component: ValidatorsPage },
-  ledger: { title: 'Ledger', component: LedgerPage },
+  ledger: { title: 'Ledger', sepoliaTitle: 'Sepolia ledger anchor', component: LedgerPage },
   campaigns: { title: 'Campaigns', component: CampaignsPage },
-  donations: { title: 'Donations', component: DonationsPage },
+  donations: { title: 'Donations', sepoliaTitle: 'Sepolia donations', component: DonationsPage },
   proposals: { title: 'Proposals', component: ProposalsPage },
   security: { title: 'Security tests', component: SecurityTestsPage },
   costs: { title: 'Transaction costs', component: TxCostsPage }
 };
 
 function Shell() {
+  const { activeNetwork } = useCluster();
   const { route } = useRoute();
   const [theme, setTheme] = useState<ThemeMode>(readTheme);
   const [navOpen, setNavOpen] = useState(false);
-  const page = PAGES[route];
+
+  const effectiveRoute = routeForNetwork(route, activeNetwork);
+  const page = PAGES[effectiveRoute];
   const Page = page.component;
+  const title = activeNetwork === 'sepolia' ? (page.sepoliaTitle ?? page.title) : page.title;
+
+  useEffect(() => {
+    if (effectiveRoute !== route) navigate(effectiveRoute);
+  }, [effectiveRoute, route]);
 
   useEffect(() => applyTheme(theme), [theme]);
   useEffect(() => {
-    document.title = `${page.title} – ChainRelief`;
+    document.title = `${title} – ChainRelief`;
     window.scrollTo(0, 0);
-  }, [page.title]);
+  }, [title]);
 
   const changeTheme = (mode: ThemeMode) => {
     setTheme(mode);
@@ -45,13 +55,15 @@ function Shell() {
 
   return (
     <div className={`shell ${navOpen ? 'nav-open' : ''}`}>
-      <Sidebar route={route} onNavigate={() => setNavOpen(false)} />
+      <Sidebar route={effectiveRoute} onNavigate={() => setNavOpen(false)} />
       <div className="main">
-        <TopBar title={page.title} theme={theme} onTheme={changeTheme} onToggleNav={() => setNavOpen((o) => !o)} />
+        <TopBar title={title} theme={theme} onTheme={changeTheme} onToggleNav={() => setNavOpen((o) => !o)} />
+        {activeNetwork === 'local' && <RoleBar />}
         <main className="content">
           <Page />
         </main>
       </div>
+      <SepoliaConfigDialog />
     </div>
   );
 }

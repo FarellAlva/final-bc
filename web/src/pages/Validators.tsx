@@ -14,7 +14,7 @@ import { leaderIndexOf } from '../lib/status';
 const CONSENSUS_KINDS = ['PBFT_PACKET', 'BYZANTINE_REJECTED', 'VIEW_CHANGE', 'PBFT_VIEW_CHANGE_TRIGGERED', 'BLOCK_COMMITTED'];
 
 export function ValidatorsPage() {
-  const { snapshot, beams } = useCluster();
+  const { snapshot, beams, activeRole } = useCluster();
   const tampered = useTamperedIds();
   const [ledgerOf, setLedgerOf] = useState<string | null>(null);
   const nodes = snapshot?.nodes ?? [];
@@ -38,6 +38,7 @@ export function ValidatorsPage() {
             tampered={tampered}
             outOfSync={outOfSync}
             leaderIndex={leader}
+            activeNodeId={activeRole !== 'operator' ? activeRole : undefined}
             onOpenLedger={setLedgerOf}
             renderActions={(n) => <NodeMenu node={n} tampered={tampered.includes(n.nodeId)} onOpenLedger={() => setLedgerOf(n.nodeId)} />}
           />

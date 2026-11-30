@@ -1,6 +1,7 @@
 import { FileText, HandHeart, LayoutDashboard, Receipt, ScrollText, Server, ShieldCheck, Tent, type LucideIcon } from 'lucide-react';
 import type { Route } from '../lib/router';
 import { shortHash } from '../lib/format';
+import { etherscanAddress } from '../lib/sepolia';
 import { useCluster } from './ClusterProvider';
 import { NetworkMenu } from './NetworkMenu';
 
@@ -21,35 +22,48 @@ export function Mark() {
 }
 
 export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: () => void }) {
-  const { snapshot } = useCluster();
+  const { snapshot, activeNetwork } = useCluster();
+  const isSepolia = activeNetwork === 'sepolia';
   const campaigns: any[] = snapshot?.onChain?.campaigns ?? [];
   const proposals: any[] = snapshot?.onChain?.proposals ?? [];
+  const sepolia = snapshot?.sepolia;
   const waiting = proposals.filter((p) => p.status === 0).length;
 
-  const groups: { title?: string; items: NavEntry[] }[] = [
-    {
-      items: [
-        { route: 'overview', label: 'Overview', icon: LayoutDashboard },
-        { route: 'validators', label: 'Validators', icon: Server, count: snapshot ? snapshot.nodes.length : undefined },
-        { route: 'ledger', label: 'Ledger', icon: ScrollText }
+  const groups: { title?: string; items: NavEntry[] }[] = isSepolia
+    ? [
+        {
+          title: 'Ethereum Sepolia',
+          items: [
+            { route: 'overview', label: 'Overview', icon: LayoutDashboard },
+            { route: 'donations', label: 'Sepolia donations', icon: HandHeart, count: sepolia?.donations?.length || undefined },
+            { route: 'ledger', label: 'Ledger anchor', icon: ScrollText }
+          ]
+        }
       ]
-    },
-    {
-      title: 'Funds',
-      items: [
-        { route: 'campaigns', label: 'Campaigns', icon: Tent, count: campaigns.length || undefined },
-        { route: 'donations', label: 'Donations', icon: HandHeart },
-        { route: 'proposals', label: 'Proposals', icon: FileText, count: waiting || undefined }
-      ]
-    },
-    {
-      title: 'Audit',
-      items: [
-        { route: 'security', label: 'Security tests', icon: ShieldCheck },
-        { route: 'costs', label: 'Transaction costs', icon: Receipt }
-      ]
-    }
-  ];
+    : [
+        {
+          items: [
+            { route: 'overview', label: 'Overview', icon: LayoutDashboard },
+            { route: 'validators', label: 'Validators', icon: Server, count: snapshot ? snapshot.nodes.length : undefined },
+            { route: 'ledger', label: 'Ledger', icon: ScrollText }
+          ]
+        },
+        {
+          title: 'Funds',
+          items: [
+            { route: 'campaigns', label: 'Campaigns', icon: Tent, count: campaigns.length || undefined },
+            { route: 'donations', label: 'Donations', icon: HandHeart },
+            { route: 'proposals', label: 'Proposals', icon: FileText, count: waiting || undefined }
+          ]
+        },
+        {
+          title: 'Audit',
+          items: [
+            { route: 'security', label: 'Security tests', icon: ShieldCheck },
+            { route: 'costs', label: 'Transaction costs', icon: Receipt }
+          ]
+        }
+      ];
 
   return (
     <nav className="sidebar" aria-label="Main">
@@ -77,7 +91,22 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: () =>
         </div>
       ))}
       <div className="sidebar-foot">
-        Program <span className="mono">{shortHash(snapshot?.programId)}</span>
+        {isSepolia ? (
+          sepolia?.address ? (
+            <>
+              Sepolia{' '}
+              <a className="mono" href={etherscanAddress(sepolia.address)} target="_blank" rel="noreferrer">
+                {shortHash(sepolia.address)}
+              </a>
+            </>
+          ) : (
+            'Sepolia not configured'
+          )
+        ) : (
+          <>
+            Solana <span className="mono">{shortHash(snapshot?.programId)}</span>
+          </>
+        )}
       </div>
     </nav>
   );

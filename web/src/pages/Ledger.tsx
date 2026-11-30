@@ -5,6 +5,9 @@ import { LedgerDialog } from '../components/LedgerDialog';
 import { SepoliaAnchorPanel } from '../components/SepoliaPanels';
 import { StatusDot, type DotTone } from '../components/StatusDot';
 import { codeToText, explorerTxUrl, nodeName, orgShortName, shortHash } from '../lib/format';
+import { etherscanTx, formatEth } from '../lib/sepolia';
+
+const SEPOLIA_TX_TYPES = new Set(['SEPOLIA_DONATION_RECEIVED', 'SEPOLIA_LEDGER_ANCHORED']);
 
 function verdict(status: string): { tone: DotTone; label: string } {
   switch (status) {
@@ -23,12 +26,74 @@ function verdict(status: string): { tone: DotTone; label: string } {
 }
 
 export function LedgerPage() {
-  const { snapshot } = useCluster();
+  const { snapshot, activeNetwork } = useCluster();
   const [ledgerOf, setLedgerOf] = useState<string | null>(null);
   const audit = snapshot?.watchdog?.audit;
   const reports: any[] = audit?.nodeReports ?? [];
-  const blocks: any[] = [...(snapshot?.watchdog?.replicaBlocks ?? [])].reverse();
+  const allBlocks: any[] = [...(snapshot?.watchdog?.replicaBlocks ?? [])].reverse();
   const rpcUrl = snapshot?.rpcUrl ?? '';
+
+  if (activeNetwork === 'sepolia') {
+    const sepoliaBlocks = allBlocks.filter((b) => SEPOLIA_TX_TYPES.has(String(b.txType ?? '')));
+    return (
+      <>
+        <PageHeader
+          title="Sepolia ledger anchor"
+          context="Anchor the consortium ledger hash onto Ethereum Sepolia so anyone can independently verify on Etherscan that history was not rewritten."
+        />
+
+        <SepoliaAnchorPanel />
+
+        <Panel title="Sepolia events recorded in ledger" aside={sepoliaBlocks.length ? `${sepoliaBlocks.length} records, newest first` : undefined}>
+          {sepoliaBlocks.length === 0 ? (
+            <p className="empty">No Sepolia donations or anchors recorded yet.</p>
+          ) : (
+            <div className="table-scroll">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th className="num">Block</th>
+                    <th>Event</th>
+                    <th>Details</th>
+                    <th>Block hash</th>
+                    <th>Sepolia transaction</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sepoliaBlocks.map((b) => {
+                    const p = b.payload ?? {};
+                    const detail =
+                      b.txType === 'SEPOLIA_DONATION_RECEIVED'
+                        ? `${formatEth(String(p.amountWei ?? '0'))} to campaign ${p.campaignId ?? '?'}`
+                        : `Anchored ledger block ${p.height ?? '?'}`;
+                    return (
+                      <tr key={b.blockHash}>
+                        <td className="num">{b.height}</td>
+                        <td>{codeToText(String(b.txType ?? ''))}</td>
+                        <td>{detail}</td>
+                        <td className="mono">{shortHash(b.blockHash, 8, 4)}</td>
+                        <td className="mono">
+                          {p.txHash ? (
+                            <a href={etherscanTx(String(p.txHash))} target="_blank" rel="noreferrer">
+                              {shortHash(String(p.txHash), 8, 6)}
+                            </a>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
+      </>
+    );
+  }
+
+  const solanaBlocks = allBlocks.filter((b) => !SEPOLIA_TX_TYPES.has(String(b.txType ?? '')));
 
   return (
     <>
@@ -78,10 +143,8 @@ export function LedgerPage() {
         )}
       </Panel>
 
-      <SepoliaAnchorPanel />
-
-      <Panel title="Committed blocks" aside={blocks.length ? `${blocks.length} blocks, newest first` : undefined}>
-        {blocks.length === 0 ? (
+      <Panel title="Committed blocks" aside={solanaBlocks.length ? `${solanaBlocks.length} blocks, newest first` : undefined}>
+        {solanaBlocks.length === 0 ? (
           <p className="empty">No blocks yet.</p>
         ) : (
           <div className="table-scroll">
@@ -98,7 +161,7 @@ export function LedgerPage() {
                 </tr>
               </thead>
               <tbody>
-                {blocks.map((b) => (
+                {solanaBlocks.map((b) => (
                   <tr key={b.blockHash}>
                     <td className="num">{b.height}</td>
                     <td>{b.height === 0 ? '—' : `${nodeName(b.leaderId)}, view ${b.view}`}</td>

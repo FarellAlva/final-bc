@@ -9,12 +9,15 @@ import { StatusDot } from '../components/StatusDot';
 import { useActions } from '../components/Toasts';
 import { campaignState, receivedFromClosures } from '../lib/campaigns';
 import { formatSol } from '../lib/format';
+import { roleClosureActions, validatorRoleById, voterNames } from '../lib/roles';
 
 export function CampaignsPage() {
-  const { snapshot, callApi } = useCluster();
+  const { snapshot, callApi, activeRole } = useCluster();
   const { runAction, busy } = useActions();
   const campaigns: any[] = snapshot?.onChain?.campaigns ?? [];
   const closures: any[] = snapshot?.onChain?.closures ?? [];
+  const nodes = snapshot?.nodes ?? [];
+  const activeValidator = validatorRoleById(activeRole);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('Tanggap Darurat Gempa & Tsunami Pesisir');
   const [location, setLocation] = useState('Sulawesi Tengah');
@@ -31,11 +34,16 @@ export function CampaignsPage() {
     runAction(
       'Create campaign',
       async () => {
-        const r = await callApi('/api/campaigns', { title, location, targetSol: Number(target) });
+        const r = await callApi('/api/campaigns', {
+          title,
+          location,
+          targetSol: Number(target),
+          validatorNodeId: activeValidator ? activeValidator.id : undefined
+        });
         setOpen(false);
         return r;
       },
-      (r: any) => `Campaign ${r.campaignId} created on-chain`
+      (r: any) => `Campaign ${r.campaignId} created on-chain${activeValidator ? ` by ${activeValidator.label}` : ''}`
     );
 
   const collectVotes = (c: any) =>
@@ -46,16 +54,30 @@ export function CampaignsPage() {
         `Campaign ${c.campaignId} closed; ${formatSol(r?.closure?.amountMoved ?? 0)} moved to campaign ${r?.closure?.destinationCampaignId ?? '?'}`
     );
 
+  const voteClose = (c: any, label: string) =>
+    runAction(
+      `Approve close as ${label}`,
+      () => callApi(`/api/campaigns/${c.campaignId}/close/vote`, { validatorNodeId: activeRole }),
+      (r: any) =>
+        r?.closed
+          ? `Campaign ${c.campaignId} closed by ${label}; ${formatSol(r?.closure?.amountMoved ?? 0)} moved to campaign ${r?.closure?.destinationCampaignId ?? '?'}`
+          : `${label} voted to close campaign ${c.campaignId} (${r?.closure?.approvalCount ?? '?'} of 5)`
+    );
+
+  const freezeAuditorLabel = activeValidator?.isAuditor ? activeValidator.label : 'BPK';
   const freeze = () =>
     runAction(
       'Freeze close',
       async () => {
-        const r = await callApi(`/api/campaigns/${freezing.campaignId}/close/freeze`, { evidence });
+        const r = await callApi(`/api/campaigns/${freezing.campaignId}/close/freeze`, {
+          evidence,
+          auditorNodeId: activeValidator?.isAuditor ? activeValidator.id : undefined
+        });
         setFreezing(null);
         setEvidence('');
         return r;
       },
-      'Close frozen by BPK'
+      `Close frozen by ${freezeAuditorLabel}`
     );
 
   return (
@@ -108,6 +130,8 @@ export function CampaignsPage() {
                   const state = campaignState(c, closures);
                   const received = receivedFromClosures(c.pda, closures);
                   const voting = state.closure?.statusName === 'VOTING';
+                  const closeActs = roleClosureActions(state.closure, activeRole, nodes);
+                  const closeVoters = voterNames(state.closure?.approvedValidatorIndices);
                   return (
                     <tr key={c.pda}>
                       <td className="num">{c.campaignId}</td>
@@ -122,6 +146,11 @@ export function CampaignsPage() {
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <StatusDot tone={state.tone}>{state.label}</StatusDot>
+                        {voting && closeVoters.length > 0 && (
+                          <div className="faint" style={{ fontSize: 12, marginTop: 2 }}>
+                            {closeVoters.join(', ')}
+                          </div>
+                        )}
                       </td>
                       <td>{c.location}</td>
                       <td className="num">{formatSol(c.targetLamports)}</td>
@@ -136,31 +165,56 @@ export function CampaignsPage() {
                           <span className="muted">{pct}%</span>
                         </div>
                       </td>
-                      <td>
+                      <td className="actions-cell">
                         {c.active && (
-                          <Menu.Root>
-                            <Menu.Trigger className="btn btn-quiet" aria-label={`Actions for campaign ${c.campaignId}`}>
-                              <MoreHorizontal size={16} />
-                            </Menu.Trigger>
-                            <Menu.Portal>
-                              <Menu.Content className="menu" align="end" sideOffset={4}>
-                                {voting ? (
-                                  <>
-                                    <Menu.Item className="menu-item" disabled={Boolean(busy)} onSelect={() => collectVotes(c)}>
-                                      Collect votes
-                                    </Menu.Item>
-                                    <Menu.Item className="menu-item" disabled={Boolean(busy)} onSelect={() => setFreezing(c)}>
-                                      Freeze close
-                                    </Menu.Item>
-                                  </>
-                                ) : (
-                                  <Menu.Item className="menu-item" disabled={Boolean(busy)} onSelect={() => setClosing(c)}>
-                                    Close campaign…
-                                  </Menu.Item>
-                                )}
-                              </Menu.Content>
-                            </Menu.Portal>
-                          </Menu.Root>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
+                            {closeActs.canSingleVote && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                disabled={Boolean(busy)}
+                                onClick={() => voteClose(c, closeActs.validatorLabel!)}
+                              >
+                                Approve close ({closeActs.validatorLabel})
+                              </button>
+                            )}
+                            {closeActs.isRequester && <span className="faint" style={{ fontSize: 12 }}>Requested close</span>}
+                            {closeActs.alreadyVoted && <StatusDot tone="ok">Voted</StatusDot>}
+                            {closeActs.blockedReason && (
+                              <button type="button" className="btn btn-sm" disabled title={closeActs.blockedReason}>
+                                {closeActs.blockedReason}
+                              </button>
+                            )}
+                            {(!voting || closeActs.canCollectAll || closeActs.canFreeze) && (
+                              <Menu.Root>
+                                <Menu.Trigger className="btn btn-quiet" aria-label={`Actions for campaign ${c.campaignId}`}>
+                                  <MoreHorizontal size={16} />
+                                </Menu.Trigger>
+                                <Menu.Portal>
+                                  <Menu.Content className="menu" align="end" sideOffset={4}>
+                                    {voting ? (
+                                      <>
+                                        {closeActs.canCollectAll && (
+                                          <Menu.Item className="menu-item" disabled={Boolean(busy)} onSelect={() => collectVotes(c)}>
+                                            Collect votes
+                                          </Menu.Item>
+                                        )}
+                                        {closeActs.canFreeze && (
+                                          <Menu.Item className="menu-item" disabled={Boolean(busy)} onSelect={() => setFreezing(c)}>
+                                            Freeze close ({freezeAuditorLabel})
+                                          </Menu.Item>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <Menu.Item className="menu-item" disabled={Boolean(busy)} onSelect={() => setClosing(c)}>
+                                        Close campaign…
+                                      </Menu.Item>
+                                    )}
+                                  </Menu.Content>
+                                </Menu.Portal>
+                              </Menu.Root>
+                            )}
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -174,7 +228,11 @@ export function CampaignsPage() {
 
       <FormDialog
         title="New campaign"
-        description="BNPB proposes it, the validators agree on it with PBFT, then it is created on Solana."
+        description={
+          activeValidator
+            ? `${activeValidator.label} proposes and signs it, the validators agree on it with PBFT, then it is created on Solana.`
+            : 'An active validator proposes it, the consortium agrees with PBFT, then it is created on Solana.'
+        }
         submitLabel="Create campaign"
         open={open}
         onOpenChange={setOpen}
@@ -201,7 +259,7 @@ export function CampaignsPage() {
 
       <FormDialog
         title={freezing ? `Freeze the close of campaign ${freezing.campaignId}` : 'Freeze close'}
-        description="The BPK auditor stops this close request. Validators can ask again once the issue is settled."
+        description={`The ${freezeAuditorLabel} auditor stops this close request. Validators can ask again once the issue is settled.`}
         submitLabel="Freeze close"
         open={Boolean(freezing)}
         onOpenChange={(o) => !o && setFreezing(null)}

@@ -11,12 +11,76 @@ export interface SepoliaDeployment {
   abi: any[];
 }
 
+export interface SepoliaConfigOverride {
+  rpcUrl?: string;
+  address?: string;
+  deployBlock?: number;
+}
+
+export interface MergedSepoliaConfig {
+  rpcUrl: string;
+  address: string;
+  deployBlock: number;
+  chainId: number;
+  abi: any[];
+}
+
+const ETH_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
+
 export function parseDeployment(json: unknown): { ok: true; deployment: SepoliaDeployment } | { ok: false; reason: string } {
   const d = (json ?? {}) as Partial<SepoliaDeployment>;
-  if (typeof d.address !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(d.address)) return { ok: false, reason: 'no contract address yet' };
+  if (typeof d.address !== 'string' || !ETH_ADDR_RE.test(d.address)) return { ok: false, reason: 'no contract address yet' };
   if (d.chainId !== SEPOLIA_CHAIN_ID) return { ok: false, reason: `wrong chain id ${d.chainId}` };
   if (!Array.isArray(d.abi) || d.abi.length === 0) return { ok: false, reason: 'missing ABI' };
   return { ok: true, deployment: { chainId: d.chainId, address: d.address, deployBlock: Number(d.deployBlock ?? 0), abi: d.abi } };
+}
+
+export function mergeSepoliaConfig(
+  baseJson: unknown,
+  override: SepoliaConfigOverride | null | undefined,
+  defaultRpcUrl: string
+): { ok: true; config: MergedSepoliaConfig } | { ok: false; reason: string } {
+  const base = (baseJson ?? {}) as Partial<SepoliaDeployment>;
+  const rawRpc = override?.rpcUrl !== undefined ? String(override.rpcUrl).trim() : defaultRpcUrl.trim();
+  if (!/^https?:\/\/\S+$/i.test(rawRpc)) {
+    return { ok: false, reason: 'RPC URL must start with http:// or https://' };
+  }
+
+  const rawAddress = override?.address !== undefined ? String(override.address).trim() : String(base.address ?? '').trim();
+  if (rawAddress !== '' && !ETH_ADDR_RE.test(rawAddress)) {
+    return { ok: false, reason: 'Contract address must be a 42-character 0x hex address (or empty to clear)' };
+  }
+
+  const rawBlock = override?.deployBlock !== undefined ? Number(override.deployBlock) : Number(base.deployBlock ?? 0);
+  if (!Number.isInteger(rawBlock) || rawBlock < 0) {
+    return { ok: false, reason: 'Deploy block must be a non-negative integer' };
+  }
+
+  const chainId = Number(base.chainId ?? SEPOLIA_CHAIN_ID);
+  const abi = Array.isArray(base.abi) ? base.abi : [];
+
+  return {
+    ok: true,
+    config: {
+      rpcUrl: rawRpc,
+      address: rawAddress,
+      deployBlock: rawBlock,
+      chainId,
+      abi
+    }
+  };
+}
+
+export function totalSepoliaWei(totalsByCampaign: Record<number | string, string>): string {
+  let total = 0n;
+  for (const val of Object.values(totalsByCampaign)) {
+    try {
+      total += BigInt(val);
+    } catch {
+      // ignore malformed entries
+    }
+  }
+  return total.toString();
 }
 
 export function eventKey(txHash: string, logIndex: number): string {

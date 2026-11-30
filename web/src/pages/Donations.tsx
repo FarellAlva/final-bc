@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from 'react';
 import { useCluster } from '../components/ClusterProvider';
 import { PageHeader, Panel } from '../components/Layout';
-import { useActions } from '../components/Toasts';
-import { explorerTxUrl, formatSol, shortHash } from '../lib/format';
-import { activeCampaigns } from '../lib/campaigns';
-import { donateWithPhantom } from '../lib/phantom';
 import { SepoliaDonationsPanel } from '../components/SepoliaPanels';
+import { useActions } from '../components/Toasts';
+import { activeCampaigns } from '../lib/campaigns';
+import { explorerTxUrl, formatSol, shortHash } from '../lib/format';
+import { donateWithPhantom } from '../lib/phantom';
 
 export function DonationsPage() {
-  const { snapshot, callApi, refresh, wallet } = useCluster();
+  const { snapshot, callApi, refresh, wallet, activeNetwork } = useCluster();
   const { runAction, busy } = useActions();
   const campaigns: any[] = snapshot?.onChain?.campaigns ?? [];
   const [campaignId, setCampaignId] = useState('');
@@ -17,6 +17,18 @@ export function DonationsPage() {
   const donateTxs: any[] = (snapshot?.metrics ?? []).filter((m: any) => m.opcode === 'Donate').slice(0, 8);
   const open = activeCampaigns(campaigns);
   const selected = campaignId || String(open[0]?.campaignId ?? '');
+
+  if (activeNetwork === 'sepolia') {
+    return (
+      <>
+        <PageHeader
+          title="Sepolia donations"
+          context="Send SepoliaETH with MetaMask directly to the ChainReliefSepolia contract. Donor names are hashed with SHA-256 before going on chain."
+        />
+        <SepoliaDonationsPanel />
+      </>
+    );
+  }
 
   const record = (e: FormEvent) => {
     e.preventDefault();
@@ -56,7 +68,7 @@ export function DonationsPage() {
     <>
       <PageHeader
         title="Donations"
-        context="Donations go straight into the campaign's escrow account. The donor's name is stored only as a SHA-256 hash."
+        context="Donations go straight into the campaign's escrow account on Solana SVM. The donor's name is stored only as a SHA-256 hash."
       />
 
       <div className="grid-2">
@@ -143,8 +155,6 @@ export function DonationsPage() {
           </Panel>
         </div>
       </div>
-
-      <SepoliaDonationsPanel />
     </>
   );
 }

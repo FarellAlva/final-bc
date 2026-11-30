@@ -5,21 +5,23 @@ import { PageHeader, Panel } from '../components/Layout';
 import { PhotoCheck } from '../components/PhotoCheck';
 import { StatusDot } from '../components/StatusDot';
 import { useActions } from '../components/Toasts';
-import { formatSol, proposalStatus, shortHash } from '../lib/format';
 import { activeCampaigns } from '../lib/campaigns';
-import { proposalActions, type AttestRole } from '../lib/proposals';
+import { formatSol, proposalStatus, shortHash } from '../lib/format';
+import type { AttestRole } from '../lib/proposals';
+import { roleProposalActions, voterNames } from '../lib/roles';
 import { navigate, useRoute } from '../lib/router';
 
 const ROLE_LABEL: Record<AttestRole, string> = { vendor: 'vendor', ngo: 'NGO', bpbd: 'BPBD' };
 const ROLE_TEXT: Record<string, string> = { VENDOR: 'vendor', NGO: 'NGO', BPBD: 'BPBD' };
 
 export function ProposalsPage() {
-  const { snapshot, callApi } = useCluster();
+  const { snapshot, callApi, activeRole } = useCluster();
   const { runAction, busy } = useActions();
   const { query } = useRoute();
   const campaigns: any[] = snapshot?.onChain?.campaigns ?? [];
   const proposals: any[] = snapshot?.onChain?.proposals ?? [];
   const proofs: any[] = snapshot?.onChain?.proofs ?? [];
+  const nodes = snapshot?.nodes ?? [];
   const actors = snapshot?.actors;
 
   const [open, setOpen] = useState(false);
@@ -92,7 +94,8 @@ export function ProposalsPage() {
                   const proof = proofs.find((x) => x.proposal === p.pda);
                   const cId = campaignOf(p);
                   const status = proposalStatus(p.status);
-                  const actions = proposalActions(p.status, proof?.attestedRoles ?? []);
+                  const actions = roleProposalActions(p, proof?.attestedRoles ?? [], activeRole, nodes);
+                  const voters = voterNames(p.approvedValidatorIndices);
                   return (
                     <tr key={p.pda}>
                       <td>
@@ -101,7 +104,10 @@ export function ProposalsPage() {
                       </td>
                       <td>{p.description}</td>
                       <td className="num">{formatSol(p.amountLamports)}</td>
-                      <td>{p.approvalCount} of 5</td>
+                      <td>
+                        <div>{p.approvalCount} of 5</div>
+                        {voters.length > 0 && <div className="faint" style={{ fontSize: 12 }}>{voters.join(', ')}</div>}
+                      </td>
                       <td>
                         <StatusDot tone={status.tone}>{status.label}</StatusDot>
                       </td>
@@ -112,8 +118,8 @@ export function ProposalsPage() {
                         ) : null}
                       </td>
                       <td className="actions-cell">
-                        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                          {actions.vote && (
+                        <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+                          {actions.canAutoQuorum && (
                             <button
                               type="button"
                               className="btn btn-sm btn-primary"
@@ -129,24 +135,57 @@ export function ProposalsPage() {
                               Run vote and pay
                             </button>
                           )}
-                          {actions.freeze && (
+                          {actions.canSingleVote && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              disabled={Boolean(busy)}
+                              onClick={() =>
+                                runAction(
+                                  `Approve as ${actions.validatorLabel}`,
+                                  () =>
+                                    callApi(`/api/proposals/${p.proposalId}/vote`, {
+                                      campaignId: cId,
+                                      validatorNodeId: activeRole
+                                    }),
+                                  (r: any) =>
+                                    r?.disbursed
+                                      ? `Proposal ${p.proposalId} reached 5 of 5 votes (${actions.validatorLabel}), ${formatSol(p.amountLamports)} paid to vendor`
+                                      : `${actions.validatorLabel} approved proposal ${p.proposalId} (${r?.approvalCount ?? p.approvalCount + 1} of 5)`
+                                )
+                              }
+                            >
+                              Approve as {actions.validatorLabel}
+                            </button>
+                          )}
+                          {actions.alreadyVoted && (
+                            <StatusDot tone="ok">Voted ({actions.validatorLabel})</StatusDot>
+                          )}
+                          {actions.blockedReason && (
+                            <button type="button" className="btn btn-sm" disabled title={actions.blockedReason}>
+                              {actions.blockedReason}
+                            </button>
+                          )}
+                          {actions.canFreeze && (
                             <button
                               type="button"
                               className="btn btn-sm btn-danger"
                               disabled={Boolean(busy)}
-                              onClick={() =>
-                                runAction(
+                              onClick={() => {
+                                const auditorLabel = actions.validatorLabel ?? 'BPK';
+                                void runAction(
                                   'Freeze proposal',
                                   () =>
                                     callApi(`/api/proposals/${p.proposalId}/dispute`, {
                                       campaignId: cId,
-                                      reason: 'Possible price mark-up found by BPK'
+                                      auditorNodeId: activeRole !== 'operator' ? activeRole : undefined,
+                                      reason: `Possible price mark-up found by ${auditorLabel}`
                                     }),
-                                  `Proposal ${p.proposalId} frozen by BPK`
-                                )
-                              }
+                                  `Proposal ${p.proposalId} frozen by ${auditorLabel}`
+                                );
+                              }}
                             >
-                              Freeze (BPK)
+                              Freeze ({actions.validatorLabel ?? 'BPK'})
                             </button>
                           )}
                           {actions.attest.map((role) => (

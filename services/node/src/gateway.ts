@@ -5,6 +5,7 @@
 
 import crypto from 'node:crypto';
 import http from 'node:http';
+import path from 'node:path';
 import { Keypair, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js';
 import { WebSocketServer, WebSocket } from 'ws';
 import { pickCloseVoters } from './closeVoters.js';
@@ -80,6 +81,7 @@ async function postJson(url: string, body: unknown, timeoutMs = 4500): Promise<{
 export function startGatewayContainer(opts: {
   port: number;
   keysDir: string;
+  dataDir?: string;
   solanaRpcUrl: string;
   peers: PeerConfig[];
   watchdogUrl: string;
@@ -352,6 +354,7 @@ export function startGatewayContainer(opts: {
   const sepolia = startSepoliaReader({
     rpcUrl: process.env.SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com',
     deploymentPath: process.env.SEPOLIA_DEPLOYMENT || '/config/deployment.sepolia.json',
+    configOverridePath: opts.dataDir ? path.join(opts.dataDir, 'sepolia-config.json') : undefined,
     getLedgerBlocks: () => watchdogState?.replicaBlocks ?? [],
     getAllRecordedBlocks: () => [
       ...(watchdogState?.replicaBlocks ?? []),
@@ -439,6 +442,22 @@ export function startGatewayContainer(opts: {
       return sendJson(res, 200, { ok: true, height: audit.quorumHeight, blockHash: audit.quorumTipHash });
     }
 
+    if (req.method === 'POST' && url.pathname === '/api/sepolia/config') {
+      const body = await readBody(req);
+      const rawDeploy = body.deployBlock;
+      const deployBlock =
+        rawDeploy === undefined || rawDeploy === null || String(rawDeploy).trim() === ''
+          ? undefined
+          : Number(rawDeploy);
+      const result = await sepolia.reconfigure({
+        rpcUrl: body.rpcUrl !== undefined ? String(body.rpcUrl) : undefined,
+        address: body.address !== undefined ? String(body.address) : undefined,
+        deployBlock
+      });
+      if (!result.ok) return sendJson(res, 400, { ok: false, error: result.error });
+      return sendJson(res, 200, { ok: true, sepolia: result.status });
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/cluster/switch-rpc') {
       const body = await readBody(req);
       const targetRpc = String(body.rpcUrl || '').trim();
@@ -468,21 +487,38 @@ export function startGatewayContainer(opts: {
         const targetSol = Math.max(0.5, Number(body.targetSol || 5));
         const targetLamports = Math.round(targetSol * LAMPORTS_PER_SOL);
 
+        let signerIndex: number;
+        let signerId: string;
+        if (body.validatorNodeId) {
+          const requestedId = String(body.validatorNodeId);
+          const peerIdx = opts.peers.findIndex((p) => p.id === requestedId);
+          if (peerIdx < 0) throw new Error(`Unknown validator ${requestedId}`);
+          const node = clusterNodes[peerIdx];
+          if (node && (!node.online || node.mode !== 'healthy')) {
+            throw new Error(`Validator ${opts.peers[peerIdx].orgName} is currently ${node.online ? node.mode : 'offline'}`);
+          }
+          signerIndex = peerIdx;
+          signerId = opts.peers[peerIdx].id;
+        } else {
+          const healthyPeer = clusterNodes.find((n) => n.online && n.mode === 'healthy') ?? opts.peers[0];
+          signerIndex = healthyPeer.nodeIndex ?? 0;
+          signerId = opts.peers[signerIndex]?.id ?? opts.peers[0].id;
+        }
+
         const pbft = await executePbftRound('CREATE_CAMPAIGN', {
           campaignId: nextId,
           title,
           location,
-          targetLamports
+          targetLamports,
+          creator: signerId
         });
 
-        // Pick an online healthy validator signer
-        const healthyPeer = clusterNodes.find((n) => n.online && n.mode === 'healthy') ?? opts.peers[0];
-        const valKp = validatorKeypairs[healthyPeer.nodeIndex ?? 0];
+        const valKp = validatorKeypairs[signerIndex];
         const created = await solana.createCampaign(valKp, nextId, title, location, targetLamports);
         await attachSolanaTxToContainers(pbft.committedBlock.blockHash, created.metric.signature);
         await pollSolanaState();
 
-        return sendJson(res, 200, { ok: true, campaignId: nextId, pbft, metric: created.metric });
+        return sendJson(res, 200, { ok: true, campaignId: nextId, creator: signerId, pbft, metric: created.metric });
       } catch (err: any) {
         return sendJson(res, 400, { ok: false, error: err?.message ?? 'CREATE_CAMPAIGN_FAILED' });
       }
@@ -575,6 +611,85 @@ export function startGatewayContainer(opts: {
       }
     }
 
+    // Single-validator on-chain approval for quick role-switched voting (1-by-1 up to 5-of-7 quorum)
+    const singleVoteMatch = url.pathname.match(/^\/api\/proposals\/(\d+)\/vote$/);
+    if (req.method === 'POST' && singleVoteMatch) {
+      try {
+        await ensureBootstrapped();
+        const proposalId = Number(singleVoteMatch[1]);
+        const body = await readBody(req);
+        const campaignId = Number(body.campaignId || 1);
+        const validatorNodeId = String(body.validatorNodeId || '').trim();
+        const peerIdx = opts.peers.findIndex((p) => p.id === validatorNodeId);
+        if (peerIdx < 0) throw new Error(`Unknown validator ${validatorNodeId}`);
+        const peer = opts.peers[peerIdx];
+        const node = clusterNodes[peerIdx];
+        if (node && !node.online) throw new Error(`${peer.orgName} is offline`);
+        if (node && node.mode === 'byzantine') throw new Error(`${peer.orgName} is in conflicting-votes mode`);
+
+        const before = await solana.fetchAllOnChainState();
+        const campaign = before.campaigns.find((c) => c.campaignId === campaignId);
+        const proposal = before.proposals.find((p) => p.proposalId === proposalId && (!campaign || p.campaign === campaign.pda));
+        if (!proposal) throw new Error(`Proposal ${proposalId} not found`);
+        if (proposal.status !== 0) throw new Error(`Proposal ${proposalId} is no longer waiting for votes`);
+        if (proposal.approvedValidatorIndices.includes(peerIdx)) {
+          throw new Error(`${peer.orgName} already approved proposal ${proposalId}`);
+        }
+
+        const voteRes = await postJson(
+          `${peer.url}/solana/approve-proposal`,
+          {
+            campaignId,
+            proposalId,
+            vendorPubkey: vendorKeypair.publicKey.toBase58()
+          },
+          8000
+        );
+        if (!voteRes.ok) {
+          throw new Error(`Container ${peer.id} failed on-chain vote: ${voteRes.data?.error}`);
+        }
+        if (voteRes.data?.metric) {
+          solana.metrics.unshift(voteRes.data.metric);
+        }
+
+        const after = await solana.fetchAllOnChainState();
+        const updated = after.proposals.find((p) => p.pda === proposal.pda);
+        const disbursed = updated?.status === 1;
+        const pbft = await executePbftRound(disbursed ? 'APPROVE_AND_DISBURSE_ESCROW' : 'VALIDATOR_PROPOSAL_VOTE', {
+          campaignId,
+          proposalId,
+          validator: peer.id,
+          approvalCount: updated?.approvalCount ?? proposal.approvalCount + 1,
+          disbursed
+        });
+        const sig = voteRes.data?.metric?.signature ?? '';
+        if (sig) await attachSolanaTxToContainers(pbft.committedBlock.blockHash, sig);
+        await pollSolanaState();
+        pushEvent({
+          kind: 'VALIDATOR_PROPOSAL_VOTE',
+          nodeId: peer.id,
+          orgName: peer.orgName,
+          campaignId,
+          proposalId,
+          approvalCount: updated?.approvalCount ?? proposal.approvalCount + 1,
+          disbursed,
+          signature: sig
+        });
+
+        return sendJson(res, 200, {
+          ok: true,
+          validatorId: peer.id,
+          approvalCount: updated?.approvalCount ?? proposal.approvalCount + 1,
+          disbursed,
+          metric: voteRes.data?.metric,
+          pbft
+        });
+      } catch (err: any) {
+        await pollSolanaState();
+        return sendJson(res, 400, { ok: false, error: err?.message ?? 'VALIDATOR_VOTE_FAILED' });
+      }
+    }
+
     // PBFT Multi-Container Consensus + Distributed 5-of-7 Validator On-Chain Approval & Auto Escrow Release!
     const consensusMatch = url.pathname.match(/^\/api\/proposals\/(\d+)\/consensus$/);
     if (req.method === 'POST' && consensusMatch) {
@@ -591,10 +706,23 @@ export function startGatewayContainer(opts: {
           quorumRequired: 5
         });
 
-        // Step 2: Each committing validator container signs & submits its on-chain ApproveProposal instruction!
-        const signerIndices: number[] = pbft.committedBlock.commits
-          .slice(0, 5)
-          .map((c: any) => Number(c.nodeIndex));
+        // Step 2: Skip validators that already voted individually so partial votes + auto-quorum compose cleanly.
+        const currentState = await solana.fetchAllOnChainState();
+        const campaign = currentState.campaigns.find((c) => c.campaignId === campaignId);
+        const proposal = currentState.proposals.find((p) => p.proposalId === proposalId && (!campaign || p.campaign === campaign.pda));
+        const alreadyVoted = new Set<number>(proposal?.approvedValidatorIndices ?? []);
+        const needed = Math.max(1, 5 - alreadyVoted.size);
+        const commitIndices: number[] = pbft.committedBlock.commits.map((c: any) => Number(c.nodeIndex));
+        const fallbackIndices: number[] = clusterNodes
+          .filter((n) => n.online && n.mode === 'healthy')
+          .map((n, i) => Number(n.nodeIndex ?? i));
+        const signerIndices: number[] = [];
+        for (const idx of [...commitIndices, ...fallbackIndices]) {
+          if (!alreadyVoted.has(idx) && !signerIndices.includes(idx)) {
+            signerIndices.push(idx);
+            if (signerIndices.length >= needed) break;
+          }
+        }
 
         const txMetrics: any[] = [];
         for (const idx of signerIndices) {
@@ -634,8 +762,8 @@ export function startGatewayContainer(opts: {
       }
     }
 
-    // Campaign close: request (any validator), 5-of-7 vote excluding the requester, BPK freeze.
-    const closeMatch = url.pathname.match(/^\/api\/campaigns\/(\d+)\/close(?:\/(consensus|freeze))?$/);
+    // Campaign close: request (any validator), single vote, 5-of-7 consensus excluding the requester, BPK freeze.
+    const closeMatch = url.pathname.match(/^\/api\/campaigns\/(\d+)\/close(?:\/(consensus|freeze|vote))?$/);
     if (req.method === 'POST' && closeMatch) {
       const campaignId = Number(closeMatch[1]);
       const action = closeMatch[2] ?? 'request';
@@ -668,16 +796,67 @@ export function startGatewayContainer(opts: {
         if (action === 'freeze') {
           const evidence = String(body.evidence || '').trim();
           if (!evidence) throw new Error('Evidence is required');
+          const auditorNodeId = body.auditorNodeId ? String(body.auditorNodeId).trim() : 'val-3-bpk';
+          const auditorIdx = opts.peers.findIndex((p) => p.id === auditorNodeId);
+          if (auditorIdx < 0 || opts.peers[auditorIdx].sector !== 2) {
+            throw new Error(`Validator ${auditorNodeId} is not an auditor`);
+          }
+          const auditorNode = clusterNodes[auditorIdx];
+          if (auditorNode && (!auditorNode.online || auditorNode.mode === 'byzantine')) {
+            throw new Error(`${opts.peers[auditorIdx].orgName} is currently ${auditorNode.online ? 'in conflicting-votes mode' : 'offline'}`);
+          }
+          const auditorPeer = opts.peers[auditorIdx];
           const metric = await solana.freezeCampaignClose(bpkKeypair, campaignId, evidence);
           const pbft = await executePbftRound('CAMPAIGN_CLOSE_FROZEN', {
             campaignId,
-            auditor: bpkKeypair.publicKey.toBase58(),
+            auditor: auditorPeer.pubkey,
+            auditorNodeId: auditorPeer.id,
             evidenceSha256: sha256Bytes(evidence).toString('hex')
           });
           await attachSolanaTxToContainers(pbft.committedBlock.blockHash, metric.signature);
           await pollSolanaState();
-          pushEvent({ kind: 'CAMPAIGN_CLOSE_FROZEN', campaignId, signature: metric.signature });
-          return sendJson(res, 200, { ok: true, metric, pbft });
+          pushEvent({ kind: 'CAMPAIGN_CLOSE_FROZEN', campaignId, nodeId: auditorPeer.id, orgName: auditorPeer.orgName, signature: metric.signature });
+          return sendJson(res, 200, { ok: true, auditorId: auditorPeer.id, metric, pbft });
+        }
+
+        if (action === 'vote') {
+          const validatorNodeId = String(body.validatorNodeId || '').trim();
+          const peerIndex = opts.peers.findIndex((p) => p.id === validatorNodeId);
+          if (peerIndex < 0) throw new Error(`Unknown validator ${validatorNodeId}`);
+          const peer = opts.peers[peerIndex];
+          const node = clusterNodes[peerIndex];
+          if (node && !node.online) throw new Error(`${peer.orgName} is offline`);
+          if (node && node.mode === 'byzantine') throw new Error(`${peer.orgName} is in conflicting-votes mode`);
+
+          const current = closureOf(await solana.fetchAllOnChainState());
+          if (!current || current.statusName !== 'VOTING') throw new Error('This campaign has no close request waiting for votes');
+          if (current.requesterIndex === peerIndex) throw new Error('The validator that requested the close cannot vote');
+          if (current.approvedValidatorIndices.includes(peerIndex)) throw new Error(`${peer.orgName} already approved closing campaign ${campaignId}`);
+
+          const destinationCampaignId = Number(current.destinationCampaignId);
+          const voteRes = await postJson(`${peer.url}/solana/approve-close`, { campaignId, destinationCampaignId }, 8000);
+          if (!voteRes.ok) throw new Error(`Container ${peer.id} failed on-chain close vote: ${voteRes.data?.error}`);
+          if (voteRes.data?.metric) solana.metrics.unshift(voteRes.data.metric);
+
+          const state = await solana.fetchAllOnChainState();
+          const closure = closureOf(state);
+          const closed = closure?.statusName === 'CLOSED';
+          const sig = voteRes.data?.metric?.signature ?? '';
+          const pbft = await executePbftRound(closed ? 'CAMPAIGN_CLOSED' : 'CAMPAIGN_CLOSE_VOTE', {
+            campaignId,
+            destinationCampaignId,
+            validator: peer.id,
+            approvalCount: closure?.approvalCount ?? current.approvalCount + 1,
+            amountMoved: closure?.amountMoved ?? 0
+          });
+          if (sig) await attachSolanaTxToContainers(pbft.committedBlock.blockHash, sig);
+          await pollSolanaState();
+          pushEvent(
+            closed
+              ? { kind: 'CAMPAIGN_CLOSED', campaignId, destinationCampaignId, amountLamports: closure?.amountMoved ?? 0, signature: sig }
+              : { kind: 'CAMPAIGN_CLOSE_VOTE', nodeId: peer.id, orgName: peer.orgName, campaignId, approvalCount: closure?.approvalCount ?? current.approvalCount + 1, signature: sig }
+          );
+          return sendJson(res, 200, { ok: true, validatorId: peer.id, closure, closed, metric: voteRes.data?.metric, pbft });
         }
 
         // consensus
@@ -732,19 +911,30 @@ export function startGatewayContainer(opts: {
         const proposalId = Number(disputeMatch[1]);
         const body = await readBody(req);
         const campaignId = Number(body.campaignId || 1);
-        const reason = String(body.reason || 'Anomali harga satuan terdeteksi oleh Auditor BPK');
+        const auditorNodeId = body.auditorNodeId ? String(body.auditorNodeId).trim() : 'val-3-bpk';
+        const auditorIdx = opts.peers.findIndex((p) => p.id === auditorNodeId);
+        if (auditorIdx < 0 || opts.peers[auditorIdx].sector !== 2) {
+          throw new Error(`Validator ${auditorNodeId} is not an auditor`);
+        }
+        const auditorNode = clusterNodes[auditorIdx];
+        if (auditorNode && (!auditorNode.online || auditorNode.mode === 'byzantine')) {
+          throw new Error(`${opts.peers[auditorIdx].orgName} is currently ${auditorNode.online ? 'in conflicting-votes mode' : 'offline'}`);
+        }
+        const auditorPeer = opts.peers[auditorIdx];
+        const reason = String(body.reason || `Anomali harga satuan terdeteksi oleh ${auditorPeer.orgName}`);
 
         const metric = await solana.flagDispute(bpkKeypair, campaignId, proposalId, reason);
         const pbft = await executePbftRound('BPK_AUDITOR_FREEZE', {
           campaignId,
           proposalId,
-          auditor: bpkKeypair.publicKey.toBase58(),
+          auditor: auditorPeer.pubkey,
+          auditorNodeId: auditorPeer.id,
           reason
         });
         await attachSolanaTxToContainers(pbft.committedBlock.blockHash, metric.signature);
         await pollSolanaState();
 
-        return sendJson(res, 200, { ok: true, metric, pbft });
+        return sendJson(res, 200, { ok: true, auditorId: auditorPeer.id, metric, pbft });
       } catch (err: any) {
         return sendJson(res, 400, { ok: false, error: err?.message ?? 'DISPUTE_FAILED' });
       }

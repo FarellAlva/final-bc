@@ -16,11 +16,15 @@ function WalletIcon({ option }: { option: WalletOption }) {
 }
 
 export function WalletMenu() {
-  const { wallet, setWallet } = useCluster();
+  const { wallet, setWallet, activeNetwork } = useCluster();
   const { notify } = useActions();
   const [options, setOptions] = useState<WalletOption[]>(() => buildWalletOptions([], undefined));
   const [onSepolia, setOnSepolia] = useState(true);
   const detach = useRef<() => void>(() => {});
+
+  const desiredKind = activeNetwork === 'sepolia' ? 'evm' : 'solana';
+  const networkOptions = options.filter((o) => o.kind === desiredKind);
+  const walletMatchesNetwork = wallet ? wallet.kind === desiredKind : false;
 
   const discover = async () => setOptions(buildWalletOptions(await discoverEip6963(), phantomProvider()));
   useEffect(() => {
@@ -36,6 +40,8 @@ export function WalletMenu() {
 
   const connect = async (option: WalletOption) => {
     try {
+      detach.current();
+      detach.current = () => {};
       if (option.kind === 'evm') {
         const provider = option.provider;
         const accounts = (await provider.request({ method: 'eth_requestAccounts' })) as string[];
@@ -64,22 +70,28 @@ export function WalletMenu() {
     }
   };
 
+  const triggerLabel = walletMatchesNetwork && wallet
+    ? `${wallet.name} ${shortHash(wallet.address)}`
+    : activeNetwork === 'sepolia'
+      ? 'Connect MetaMask'
+      : 'Connect Phantom';
+
   return (
-    <Menu.Root onOpenChange={(open) => open && !wallet && void discover()}>
+    <Menu.Root onOpenChange={(open) => open && void discover()}>
       <Menu.Trigger className="btn">
         <Wallet size={15} strokeWidth={1.75} aria-hidden="true" />
-        {wallet ? `${wallet.name} ${shortHash(wallet.address)}` : 'Connect wallet'}
+        {triggerLabel}
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content className="menu wallet-menu" align="end" sideOffset={4}>
-          {wallet ? (
+          {walletMatchesNetwork && wallet ? (
             <>
               <div className="menu-label">
                 <strong>{wallet.name}</strong>
                 <span className="mono">{shortHash(wallet.address, 8, 6)}</span>
                 <span className="faint">
                   {wallet.kind === 'solana'
-                    ? 'Solana, this ChainRelief network'
+                    ? 'Solana SVM'
                     : onSepolia
                       ? 'Ethereum Sepolia'
                       : 'Another network; switches to Sepolia on the next action'}
@@ -92,13 +104,15 @@ export function WalletMenu() {
             </>
           ) : (
             <>
-              <div className="menu-label faint">Connect a wallet</div>
-              {options.map((o) =>
+              <div className="menu-label faint">
+                {activeNetwork === 'sepolia' ? 'Connect Ethereum Sepolia wallet' : 'Connect Solana wallet'}
+              </div>
+              {networkOptions.map((o) =>
                 o.installed ? (
                   <Menu.Item key={o.id} className="menu-item wallet-option" onSelect={() => void connect(o)}>
                     <WalletIcon option={o} />
                     <span>{o.name}</span>
-                    <span className="faint">{o.kind === 'evm' ? 'Ethereum Sepolia' : 'Solana'}</span>
+                    <span className="faint">{o.kind === 'evm' ? 'Sepolia' : 'Solana'}</span>
                   </Menu.Item>
                 ) : (
                   <Menu.Item key={o.id} className="menu-item wallet-option" asChild>
@@ -109,6 +123,14 @@ export function WalletMenu() {
                     </a>
                   </Menu.Item>
                 )
+              )}
+              {wallet && !walletMatchesNetwork && (
+                <>
+                  <Menu.Separator className="menu-sep" />
+                  <Menu.Item className="menu-item" onSelect={disconnect}>
+                    Disconnect {wallet.name} ({shortHash(wallet.address)})
+                  </Menu.Item>
+                </>
               )}
             </>
           )}
