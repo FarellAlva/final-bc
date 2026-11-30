@@ -84,6 +84,17 @@ describe('eventSentence', () => {
       eventSentence({ id: '4', kind: 'DONATION_CONFIRMED', ts: '', amountLamports: 2_000_000_000, campaignId: 1 })
     ).toBe('Donation of 2.00 SOL received for campaign 1');
   });
+  it('describes the campaign close steps', () => {
+    expect(eventSentence({ id: '5', kind: 'CAMPAIGN_CLOSED', ts: '', campaignId: 3, destinationCampaignId: 4, amountLamports: 500_000_000 })).toBe(
+      'Campaign 3 closed; 0.50 SOL moved to campaign 4'
+    );
+    expect(eventSentence({ id: '6', kind: 'CAMPAIGN_CLOSE_REQUESTED', ts: '', campaignId: 3, nodeId: 'val-0-bnpb' })).toBe(
+      'BNPB asked to close campaign 3'
+    );
+    expect(eventSentence({ id: '7', kind: 'CAMPAIGN_CLOSE_FROZEN', ts: '', campaignId: 3 })).toBe(
+      'BPK froze the close of campaign 3'
+    );
+  });
   it('turns unknown kinds into readable text', () => {
     expect(eventSentence({ id: '3', kind: 'SOME_NEW_THING', ts: '' })).toBe('Some new thing');
   });
@@ -149,6 +160,15 @@ describe('friendlyError', () => {
     expect(friendlyError(raw('0x1775'))).toBe('The contract rejected it: more than 2 validators in one sector (error 6005)');
     expect(friendlyError(`Container val-1-kemensos failed on-chain vote: ${raw('0x177b')}`)).toBe(
       "The contract rejected it: the proposal isn't in a state that allows this (error 6011)"
+    );
+  });
+  it('names the campaign close errors', () => {
+    expect(friendlyError(raw('0x1781'))).toBe('The contract rejected it: this campaign is closed (error 6017)');
+    expect(friendlyError(raw('0x1782'))).toBe(
+      'The contract rejected it: the receiving campaign must be a different, active campaign (error 6018)'
+    );
+    expect(friendlyError(raw('0x1783'))).toBe(
+      'The contract rejected it: this campaign already has a close request in progress or is closed (error 6019)'
     );
   });
   it('never leaks course labels from program logs', () => {

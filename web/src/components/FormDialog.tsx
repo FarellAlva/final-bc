@@ -10,6 +10,7 @@ export function FormDialog({
   onOpenChange,
   onSubmit,
   busy,
+  submitDisabled,
   children
 }: {
   title: string;
@@ -19,6 +20,7 @@ export function FormDialog({
   onOpenChange: (open: boolean) => void;
   onSubmit: () => Promise<void> | void;
   busy?: boolean;
+  submitDisabled?: boolean;
   children: ReactNode;
 }) {
   const submit = async (e: FormEvent) => {
@@ -45,7 +47,7 @@ export function FormDialog({
               <Dialog.Close className="btn" type="button">
                 Cancel
               </Dialog.Close>
-              <button type="submit" className="btn btn-primary" disabled={busy}>
+              <button type="submit" className="btn btn-primary" disabled={busy || submitDisabled}>
                 {busy ? 'Working…' : submitLabel}
               </button>
             </div>

@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import { Keypair, LAMPORTS_PER_SOL, PublicKey } from '@solana/web3.js';
 import { WebSocketServer, WebSocket } from 'ws';
+import { pickCloseVoters } from './closeVoters.js';
 import { PeerConfig } from './pbft.js';
 import {
   ChainReliefSolanaBridge,
@@ -180,25 +181,32 @@ export function startGatewayContainer(opts: {
     }
   }
 
-  let pollingChain = false;
-  async function pollSolanaState(): Promise<void> {
-    if (pollingChain) return;
-    pollingChain = true;
-    try {
-      onChainState = await solana.fetchAllOnChainState();
-      broadcastRealtime('ONCHAIN_TICK', {
-        onChain: onChainState,
-        metrics: solana.metrics.slice(0, 25)
-      });
-    } catch {
-      // Solana validator still booting
-    } finally {
-      pollingChain = false;
+  // One chain poll at a time. A fresh poll (the default, used after a transaction) waits for any
+  // poll already in flight and then fetches again, so the snapshot never predates the transaction.
+  // The background interval passes fresh=false and simply joins an in-flight poll.
+  let chainPollInFlight: Promise<void> | null = null;
+  function pollSolanaState(fresh = true): Promise<void> {
+    if (chainPollInFlight) {
+      return fresh ? chainPollInFlight.then(() => pollSolanaState(false)) : chainPollInFlight;
     }
+    chainPollInFlight = (async () => {
+      try {
+        onChainState = await solana.fetchAllOnChainState();
+        broadcastRealtime('ONCHAIN_TICK', {
+          onChain: onChainState,
+          metrics: solana.metrics.slice(0, 25)
+        });
+      } catch {
+        // Solana validator still booting
+      } finally {
+        chainPollInFlight = null;
+      }
+    })();
+    return chainPollInFlight;
   }
 
   setInterval(() => void pollContainersFast(), 250);
-  setInterval(() => void pollSolanaState(), 900);
+  setInterval(() => void pollSolanaState(false), 900);
 
   /** Executes a genuine PBFT round across the 7 validator containers with automatic View Change if leader is dead/Byzantine! */
   async function executePbftRound(txType: string, payload: Record<string, unknown>): Promise<{
@@ -372,6 +380,7 @@ export function startGatewayContainer(opts: {
         securityReports
       });
     }
+
 
     if (req.method === 'POST' && url.pathname === '/api/cluster/switch-rpc') {
       const body = await readBody(req);
@@ -565,6 +574,98 @@ export function startGatewayContainer(opts: {
       } catch (err: any) {
         await pollSolanaState();
         return sendJson(res, 400, { ok: false, error: err?.message ?? 'CONSENSUS_APPROVAL_FAILED' });
+      }
+    }
+
+    // Campaign close: request (any validator), 5-of-7 vote excluding the requester, BPK freeze.
+    const closeMatch = url.pathname.match(/^\/api\/campaigns\/(\d+)\/close(?:\/(consensus|freeze))?$/);
+    if (req.method === 'POST' && closeMatch) {
+      const campaignId = Number(closeMatch[1]);
+      const action = closeMatch[2] ?? 'request';
+      const closureOf = (state: any) => (state.closures ?? []).find((c: any) => c.campaignId === campaignId) ?? null;
+      try {
+        await ensureBootstrapped();
+        const body = await readBody(req);
+
+        if (action === 'request') {
+          const peerIndex = opts.peers.findIndex((p) => p.id === String(body.requesterNodeId));
+          if (peerIndex < 0) throw new Error(`Unknown validator ${body.requesterNodeId}`);
+          const destinationCampaignId = Number(body.destinationCampaignId);
+          const reason = String(body.reason || '').trim();
+          if (!reason) throw new Error('A reason is required');
+
+          const metric = await solana.requestCampaignClose(validatorKeypairs[peerIndex], campaignId, destinationCampaignId, reason);
+          const pbft = await executePbftRound('CAMPAIGN_CLOSE_REQUESTED', {
+            campaignId,
+            destinationCampaignId,
+            requester: opts.peers[peerIndex].id,
+            reasonSha256: sha256Bytes(reason).toString('hex')
+          });
+          await attachSolanaTxToContainers(pbft.committedBlock.blockHash, metric.signature);
+          const state = await solana.fetchAllOnChainState();
+          await pollSolanaState();
+          pushEvent({ kind: 'CAMPAIGN_CLOSE_REQUESTED', campaignId, destinationCampaignId, nodeId: opts.peers[peerIndex].id, signature: metric.signature });
+          return sendJson(res, 200, { ok: true, closure: closureOf(state), metric, pbft });
+        }
+
+        if (action === 'freeze') {
+          const evidence = String(body.evidence || '').trim();
+          if (!evidence) throw new Error('Evidence is required');
+          const metric = await solana.freezeCampaignClose(bpkKeypair, campaignId, evidence);
+          const pbft = await executePbftRound('CAMPAIGN_CLOSE_FROZEN', {
+            campaignId,
+            auditor: bpkKeypair.publicKey.toBase58(),
+            evidenceSha256: sha256Bytes(evidence).toString('hex')
+          });
+          await attachSolanaTxToContainers(pbft.committedBlock.blockHash, metric.signature);
+          await pollSolanaState();
+          pushEvent({ kind: 'CAMPAIGN_CLOSE_FROZEN', campaignId, signature: metric.signature });
+          return sendJson(res, 200, { ok: true, metric, pbft });
+        }
+
+        // consensus
+        const current = closureOf(await solana.fetchAllOnChainState());
+        if (!current || current.statusName !== 'VOTING') throw new Error('This campaign has no close request waiting for votes');
+        const destinationCampaignId = Number(current.destinationCampaignId);
+        // A retry after a partial failure asks only validators that have not voted yet.
+        const voters = pickCloseVoters(
+          clusterNodes.map((n: any, i: number) => ({ index: Number(n.nodeIndex ?? i), online: Boolean(n.online), mode: String(n.mode ?? '') })),
+          [current.requesterIndex, ...current.approvedValidatorIndices],
+          Math.max(0, 5 - current.approvalCount)
+        );
+        const approval = await executePbftRound('CAMPAIGN_CLOSE_APPROVAL', {
+          campaignId,
+          destinationCampaignId,
+          voters: voters.map((i) => opts.peers[i].id)
+        });
+
+        const txMetrics: any[] = [];
+        for (const idx of voters) {
+          const peer = opts.peers[idx];
+          const voteRes = await postJson(`${peer.url}/solana/approve-close`, { campaignId, destinationCampaignId }, 8000);
+          if (!voteRes.ok) throw new Error(`Container ${peer.id} failed on-chain close vote: ${voteRes.data?.error}`);
+          if (voteRes.data?.metric) {
+            txMetrics.push(voteRes.data.metric);
+            solana.metrics.unshift(voteRes.data.metric);
+          }
+        }
+        const lastSig = txMetrics[txMetrics.length - 1]?.signature ?? '';
+        if (lastSig) await attachSolanaTxToContainers(approval.committedBlock.blockHash, lastSig);
+
+        const state = await solana.fetchAllOnChainState();
+        const closure = closureOf(state);
+        const pbft = await executePbftRound('CAMPAIGN_CLOSED', {
+          campaignId,
+          destinationCampaignId,
+          amountMoved: closure?.amountMoved ?? 0
+        });
+        if (lastSig) await attachSolanaTxToContainers(pbft.committedBlock.blockHash, lastSig);
+        await pollSolanaState();
+        pushEvent({ kind: 'CAMPAIGN_CLOSED', campaignId, destinationCampaignId, amountLamports: closure?.amountMoved ?? 0, signature: lastSig });
+        return sendJson(res, 200, { ok: true, closure, onChainVotes: txMetrics, pbft });
+      } catch (err: any) {
+        await pollSolanaState();
+        return sendJson(res, 400, { ok: false, error: err?.message ?? 'CAMPAIGN_CLOSE_FAILED' });
       }
     }
 

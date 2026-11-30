@@ -12,6 +12,7 @@
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f",
     "test": "node tests/security-and-pbft.test.mjs",
+    "test:close": "node tests/close-campaign.test.mjs && node tests/close-campaign-attack.test.mjs",
     "benchmark": "node tests/benchmark-devnet.mjs"
   },
   "dependencies": {

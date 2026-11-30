@@ -131,6 +131,58 @@ export function deriveProposalPda(programId: PublicKey, campaignPda: PublicKey, 
   )[0];
 }
 
+export function deriveClosurePda(programId: PublicKey, campaignPda: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync([Buffer.from('closure'), campaignPda.toBuffer()], programId)[0];
+}
+
+export const CLOSURE_STATUS_NAMES = ['VOTING', 'CLOSED', 'FROZEN'];
+
+export interface ParsedClosure {
+  pda: string;
+  campaign: string;
+  campaignId: number | null;
+  requester: string;
+  requesterIndex: number;
+  destination: string;
+  destinationCampaignId: number | null;
+  approvalCount: number;
+  approvedValidatorIndices: number[];
+  status: number;
+  statusName: string;
+  amountMoved: number;
+  reasonHash: string;
+  evidenceHash: string;
+  updatedSlot: number;
+}
+
+export function parseClosureAccount(
+  pda: PublicKey,
+  data: Buffer,
+  campaigns: { pda: string; campaignId: number }[]
+): ParsedClosure {
+  const bitmap = data[2];
+  const campaign = new PublicKey(data.subarray(8, 40)).toBase58();
+  const destination = new PublicKey(data.subarray(72, 104)).toBase58();
+  const idOf = (key: string) => campaigns.find((c) => c.pda === key)?.campaignId ?? null;
+  return {
+    pda: pda.toBase58(),
+    campaign,
+    campaignId: idOf(campaign),
+    requester: new PublicKey(data.subarray(40, 72)).toBase58(),
+    requesterIndex: data[5],
+    destination,
+    destinationCampaignId: idOf(destination),
+    approvalCount: data[3],
+    approvedValidatorIndices: [0, 1, 2, 3, 4, 5, 6].filter((i) => (bitmap & (1 << i)) !== 0),
+    status: data[4],
+    statusName: CLOSURE_STATUS_NAMES[data[4]] ?? 'UNKNOWN',
+    amountMoved: Number(data.readBigUInt64LE(168)),
+    reasonHash: data.subarray(104, 136).toString('hex'),
+    evidenceHash: data.subarray(136, 168).toString('hex'),
+    updatedSlot: Number(data.readBigUInt64LE(176))
+  };
+}
+
 export function deriveProofPda(programId: PublicKey, proposalPda: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([Buffer.from('proof'), proposalPda.toBuffer()], programId)[0];
 }
@@ -593,11 +645,98 @@ export class ChainReliefSolanaBridge {
     return this.sendTracked('RotateValidator', ix, [this.deployer, ...quorumValidatorSigners]);
   }
 
+  public async requestCampaignClose(
+    validatorSigner: Keypair,
+    campaignId: number,
+    destinationCampaignId: number,
+    reason: string
+  ): Promise<TxExecutionMetric> {
+    await this.ensureAccountFunded(this.deployer.publicKey, 0.05);
+    const consortiumPda = deriveConsortiumPda(this.programId, this.deployer.publicKey);
+    const campaignPda = deriveCampaignPda(this.programId, consortiumPda, campaignId);
+    const destinationPda = deriveCampaignPda(this.programId, consortiumPda, destinationCampaignId);
+
+    const buf = Buffer.alloc(1 + 40);
+    buf[0] = 9; // Opcode 9: RequestCampaignClose
+    buf.writeBigUInt64LE(BigInt(destinationCampaignId), 1);
+    sha256Bytes(reason).copy(buf, 9);
+
+    const signers = validatorSigner.publicKey.equals(this.deployer.publicKey)
+      ? [this.deployer]
+      : [this.deployer, validatorSigner];
+
+    const ix = new TransactionInstruction({
+      programId: this.programId,
+      keys: [
+        { pubkey: this.deployer.publicKey, isSigner: true, isWritable: true },
+        { pubkey: validatorSigner.publicKey, isSigner: true, isWritable: false },
+        { pubkey: consortiumPda, isSigner: false, isWritable: false },
+        { pubkey: campaignPda, isSigner: false, isWritable: true },
+        { pubkey: destinationPda, isSigner: false, isWritable: false },
+        { pubkey: deriveClosurePda(this.programId, campaignPda), isSigner: false, isWritable: true },
+        { pubkey: SystemProgram.programId, isSigner: false, isWritable: false }
+      ],
+      data: buf
+    });
+    return this.sendTracked('RequestCampaignClose', ix, signers);
+  }
+
+  public async approveCampaignClose(
+    validatorSigner: Keypair,
+    campaignId: number,
+    destinationCampaignId: number
+  ): Promise<TxExecutionMetric> {
+    await this.ensureAccountFunded(this.deployer.publicKey, 0.05);
+    const consortiumPda = deriveConsortiumPda(this.programId, this.deployer.publicKey);
+    const campaignPda = deriveCampaignPda(this.programId, consortiumPda, campaignId);
+    const destinationPda = deriveCampaignPda(this.programId, consortiumPda, destinationCampaignId);
+
+    const signers = validatorSigner.publicKey.equals(this.deployer.publicKey)
+      ? [this.deployer]
+      : [this.deployer, validatorSigner];
+
+    const ix = new TransactionInstruction({
+      programId: this.programId,
+      keys: [
+        { pubkey: validatorSigner.publicKey, isSigner: true, isWritable: false },
+        { pubkey: consortiumPda, isSigner: false, isWritable: false },
+        { pubkey: campaignPda, isSigner: false, isWritable: true },
+        { pubkey: destinationPda, isSigner: false, isWritable: true },
+        { pubkey: deriveClosurePda(this.programId, campaignPda), isSigner: false, isWritable: true }
+      ],
+      data: Buffer.from([10]) // Opcode 10: ApproveCampaignClose
+    });
+    return this.sendTracked('ApproveCampaignClose', ix, signers);
+  }
+
+  public async freezeCampaignClose(auditorSigner: Keypair, campaignId: number, evidence: string): Promise<TxExecutionMetric> {
+    await this.ensureAccountFunded(this.deployer.publicKey, 0.05);
+    const consortiumPda = deriveConsortiumPda(this.programId, this.deployer.publicKey);
+    const campaignPda = deriveCampaignPda(this.programId, consortiumPda, campaignId);
+
+    const buf = Buffer.alloc(1 + 32);
+    buf[0] = 11; // Opcode 11: FreezeCampaignClose
+    sha256Bytes(evidence).copy(buf, 1);
+
+    const ix = new TransactionInstruction({
+      programId: this.programId,
+      keys: [
+        { pubkey: auditorSigner.publicKey, isSigner: true, isWritable: false },
+        { pubkey: consortiumPda, isSigner: false, isWritable: false },
+        { pubkey: campaignPda, isSigner: false, isWritable: false },
+        { pubkey: deriveClosurePda(this.programId, campaignPda), isSigner: false, isWritable: true }
+      ],
+      data: buf
+    });
+    return this.sendTracked('FreezeCampaignClose', ix, [this.deployer, auditorSigner]);
+  }
+
   public async fetchAllOnChainState(): Promise<{
     consortium: ParsedConsortium | null;
     campaigns: ParsedCampaign[];
     proposals: ParsedProposal[];
     proofs: ParsedFieldProof[];
+    closures: ParsedClosure[];
     vendorBalanceLamports: number;
     deployerBalanceLamports: number;
     currentSlot: number;
@@ -638,6 +777,7 @@ export class ChainReliefSolanaBridge {
         campaigns: [],
         proposals: [],
         proofs: [],
+        closures: [],
         vendorBalanceLamports: 0,
         deployerBalanceLamports,
         currentSlot,
@@ -655,6 +795,7 @@ export class ChainReliefSolanaBridge {
     const campaigns: ParsedCampaign[] = [];
     const proposals: ParsedProposal[] = [];
     const proofs: ParsedFieldProof[] = [];
+    const closureAccounts: { pubkey: PublicKey; data: Buffer }[] = [];
 
     for (const { pubkey, account } of allProgramAccounts) {
       const buf = Buffer.from(account.data);
@@ -665,17 +806,23 @@ export class ChainReliefSolanaBridge {
         proposals.push(parseProposalAccount(pubkey, buf));
       } else if (buf[0] === 4 && buf.length >= 152) {
         proofs.push(parseFieldProofAccount(pubkey, buf));
+      } else if (buf[0] === 5 && buf.length >= 192) {
+        closureAccounts.push({ pubkey, data: buf });
       }
     }
 
     campaigns.sort((a, b) => a.campaignId - b.campaignId);
     proposals.sort((a, b) => a.proposalId - b.proposalId);
+    const closures = closureAccounts
+      .map(({ pubkey, data }) => parseClosureAccount(pubkey, data, campaigns))
+      .sort((a, b) => (a.campaignId ?? 0) - (b.campaignId ?? 0));
 
     return {
       consortium,
       campaigns,
       proposals,
       proofs,
+      closures,
       vendorBalanceLamports,
       deployerBalanceLamports,
       currentSlot,

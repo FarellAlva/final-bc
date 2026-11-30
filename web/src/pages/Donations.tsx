@@ -3,6 +3,7 @@ import { useCluster } from '../components/ClusterProvider';
 import { PageHeader, Panel } from '../components/Layout';
 import { useActions } from '../components/Toasts';
 import { explorerTxUrl, formatSol, shortHash } from '../lib/format';
+import { activeCampaigns } from '../lib/campaigns';
 import { donateWithPhantom } from '../lib/phantom';
 
 export function DonationsPage() {
@@ -13,7 +14,8 @@ export function DonationsPage() {
   const [amount, setAmount] = useState('1.5');
   const [alias, setAlias] = useState('Donatur Publik #01');
   const donateTxs: any[] = (snapshot?.metrics ?? []).filter((m: any) => m.opcode === 'Donate').slice(0, 8);
-  const selected = campaignId || String(campaigns[0]?.campaignId ?? '');
+  const open = activeCampaigns(campaigns);
+  const selected = campaignId || String(open[0]?.campaignId ?? '');
 
   const record = (e: FormEvent) => {
     e.preventDefault();
@@ -56,9 +58,9 @@ export function DonationsPage() {
           <form className="panel-body form" onSubmit={record}>
             <label className="field">
               <span>Campaign</span>
-              <select value={selected} onChange={(e) => setCampaignId(e.target.value)} disabled={campaigns.length === 0}>
-                {campaigns.length === 0 && <option value="">No campaigns yet</option>}
-                {campaigns.map((c) => (
+              <select value={selected} onChange={(e) => setCampaignId(e.target.value)} disabled={open.length === 0}>
+                {open.length === 0 && <option value="">No open campaigns</option>}
+                {open.map((c) => (
                   <option key={c.pda} value={c.campaignId}>
                     {c.campaignId}. {c.title} ({formatSol(c.escrowBalanceLamports)} held)
                   </option>
@@ -68,7 +70,7 @@ export function DonationsPage() {
             <div className="form-row">
               <label className="field">
                 <span>Amount (SOL)</span>
-                <input required type="number" min="0.01" step="0.1" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <input required type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
               </label>
               <label className="field">
                 <span>Donor name</span>

@@ -325,6 +325,10 @@ pub fn process_approve_proposal(
         return Err(ChainReliefError::InvalidPda.into());
     }
 
+    if camp_data[2] != 1 {
+        return Err(ChainReliefError::CampaignClosed.into());
+    }
+
     let bit = 1u8 << v_idx;
     if (prop_data[2] & bit) != 0 {
         return Err(ChainReliefError::DuplicateApproval.into());

@@ -800,3 +800,15 @@ textarea {
     transition: none !important;
   }
 }
+
+/* "Show closed campaigns" toggle in a panel header */
+.aside .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.aside .check input {
+  accent-color: var(--accent);
+  margin: 0;
+}

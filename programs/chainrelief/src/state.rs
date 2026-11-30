@@ -5,6 +5,7 @@ pub const TAG_CONSORTIUM: u8 = 1;
 pub const TAG_CAMPAIGN: u8 = 2;
 pub const TAG_PROPOSAL: u8 = 3;
 pub const TAG_PROOF: u8 = 4;
+pub const TAG_CLOSURE: u8 = 5;
 
 pub const VALIDATOR_COUNT: usize = 7;
 pub const SECTOR_COUNT: usize = 5;
@@ -15,11 +16,16 @@ pub const CONSORTIUM_SIZE: usize = 416;
 pub const CAMPAIGN_SIZE: usize = 168;
 pub const PROPOSAL_SIZE: usize = 256;
 pub const PROOF_SIZE: usize = 152;
+pub const CLOSURE_SIZE: usize = 192;
 
 pub const STATUS_VOTING: u8 = 0;
 pub const STATUS_DISBURSED: u8 = 1;
 pub const STATUS_FROZEN_BY_AUDITOR: u8 = 2;
 pub const STATUS_DELIVERY_FINALIZED: u8 = 3;
+
+pub const CLOSE_VOTING: u8 = 0;
+pub const CLOSE_DONE: u8 = 1;
+pub const CLOSE_FROZEN: u8 = 2;
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +47,9 @@ pub enum ChainReliefError {
     ProofHashMismatch = 6014,
     DuplicateAttestation = 6015,
     EmptyHash = 6016,
+    CampaignClosed = 6017,
+    InvalidCloseDestination = 6018,
+    InvalidCloseStatus = 6019,
 }
 
 impl From<ChainReliefError> for ProgramError {
